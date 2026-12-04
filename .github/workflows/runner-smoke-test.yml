@@ -1,29 +1,62 @@
 name: Runner smoke test
 
-# Diagnostic only: verifies that this repository can start a hosted runner at all
-# and reports which Xcode versions are present on the macOS image.
+# Diagnostic only. Reports which hosted runner labels this repository can actually
+# start, and which Xcode versions the macOS image provides.
+#
+# The build workflow needs a macOS runner with the iOS 26 SDK. This test tells us
+# whether the problem is a specific macOS label or the whole macOS pool.
 
 on:
   workflow_dispatch:
 
 jobs:
   linux:
-    name: Linux runner reachable
+    name: Control (ubuntu-latest)
     runs-on: ubuntu-latest
     steps:
       - name: Echo
         run: |
-          echo "linux runner is alive"
+          echo "ubuntu runner is alive"
           uname -a
 
-  macos:
-    name: macOS runner and Xcode versions
+  macos14:
+    name: macos-14
+    runs-on: macos-14
+    steps:
+      - name: Report
+        run: |
+          echo "macos-14 started"
+          sw_vers
+          ls -d /Applications/Xcode*.app || true
+
+  macos15:
+    name: macos-15
     runs-on: macos-15
     steps:
-      - name: Report Xcode
+      - name: Report
         run: |
-          echo "macos runner is alive"
+          echo "macos-15 started"
+          sw_vers
+          ls -d /Applications/Xcode*.app || true
+
+  macos26:
+    name: macos-26
+    runs-on: macos-26
+    steps:
+      - name: Report
+        run: |
+          echo "macos-26 started"
           sw_vers
           ls -d /Applications/Xcode*.app || true
           xcodebuild -version || true
           xcodebuild -showsdks | grep -i iphoneos || true
+
+  macoslatest:
+    name: macos-latest
+    runs-on: macos-latest
+    steps:
+      - name: Report
+        run: |
+          echo "macos-latest started"
+          sw_vers
+          ls -d /Applications/Xcode*.app || true
