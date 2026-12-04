@@ -65,6 +65,19 @@ final class LocalNetworkAuthorization {
   // Must be listed in NSBonjourServices in Info.plist
   private static let serviceType = "_amperfy-lnp._tcp"
 
+  /// Browsing for a Bonjour service is only useful when the app is allowed to access the
+  /// local network. A jailbreak build that is not installed through the normal App Store
+  /// path never gets that permission, and a denied browse makes iOS flag the whole
+  /// network path as denied, breaking every request with URLError -1009
+  /// ("The Internet connection appears to be offline"). When the Info.plist does not
+  /// declare the Bonjour service at all, the browse is skipped entirely.
+  static var isSupported: Bool {
+    guard let services = Bundle.main
+      .object(forInfoDictionaryKey: "NSBonjourServices") as? [String]
+    else { return false }
+    return services.contains(serviceType)
+  }
+
   private(set) var isDenied = false
   private var browser: NWBrowser?
 
@@ -806,7 +819,14 @@ class LoginVC: UIViewController {
 
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
-    LocalNetworkAuthorization.shared.trigger()
+    // The Bonjour browse that triggers the local network permission prompt is skipped
+    // when the app runs without a proper local network entitlement (jailbreak builds):
+    // a denied browse makes iOS mark the whole network path as "Denied over Wi-Fi",
+    // which then fails every request with URLError -1009. Servers on the internet do not
+    // need the local network permission at all, so nothing is lost by not asking.
+    if LocalNetworkAuthorization.isSupported {
+      LocalNetworkAuthorization.shared.trigger()
+    }
   }
 
   override func viewDidDisappear(_ animated: Bool) {
