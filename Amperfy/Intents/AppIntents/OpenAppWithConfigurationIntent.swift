@@ -30,7 +30,8 @@ struct OpenAppWithConfigurationIntent: AppIntent {
   static let intentClassName = "OpenAppWithConfigurationIntent"
   static let title: LocalizedStringResource = "Open With Configuration"
   static let description = IntentDescription("Open a specific account in online/offline mode.")
-  static let supportedModes: IntentModes = .foreground(.deferred)
+  // `IntentModes` (and with it `supportedModes`) is iOS 26 only. The property is left
+  // out entirely so iOS 17 uses the default foreground behaviour.
 
   @Parameter(
     title: "Account",

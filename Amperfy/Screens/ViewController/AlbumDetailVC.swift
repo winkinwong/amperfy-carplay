@@ -236,7 +236,13 @@ class AlbumDetailVC: SingleSnapshotFetchedResultsTableViewController<SongMO> {
     -> UIView? {
     guard let title = discTitle(inSection: section) else { return nil }
     let header = DiscHeaderView()
-    var content = UIListContentConfiguration.header()
+    // UIListContentConfiguration.header() is iOS 18+; use the generic cell style before
+    var content: UIListContentConfiguration = {
+      if #available(iOS 18.0, macCatalyst 18.0, *) {
+        return UIListContentConfiguration.header()
+      }
+      return UIListContentConfiguration.cell()
+    }()
     content.text = title
     content.textProperties.font = .preferredFont(forTextStyle: .headline)
     content.textProperties.color = .secondaryLabel

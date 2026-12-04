@@ -21,24 +21,7 @@
 
 import AmperfyKit
 import CarPlay
-import CoreData
 import Foundation
-
-extension LibraryDisplayType {
-  fileprivate var isVisibleInCarPlay: Bool {
-    switch self {
-    case .albums, .artists, .favoriteAlbums, .favoriteArtists, .favoriteSongs, .genres,
-         .newestAlbums,
-         .podcasts,
-         .radios, .recentAlbums:
-      return true
-    case .directories, .downloads, .songs:
-      return false
-    case .playlists:
-      return false // playlists have their own tab
-    }
-  }
-}
 
 extension CarPlaySceneDelegate {
   static let switchAccountTitle = "Switch Account"
@@ -57,9 +40,9 @@ extension CarPlaySceneDelegate {
     return librarySections
   }
 
-  func createLibraryTypeImageRowElement(type: LibraryDisplayType) -> CPListImageRowItemRowElement {
+  func createLibraryTypeImageRowElement(type: LibraryDisplayType) -> CarPlayImageRowElement {
     let baseImage = type.image
-    let element = CPListImageRowItemRowElement(
+    return CarPlayImageRowElement(
       image: UIImage.createArtwork(
         with: baseImage,
         iconSizeType: .small,
@@ -67,20 +50,20 @@ extension CarPlaySceneDelegate {
         lightDarkMode: traits.userInterfaceStyle.asModeType,
         switchColors: true
       ).carPlayImage(carTraitCollection: traits),
-      title: type.displayName, subtitle: nil
+      title: type.displayName,
+      subtitle: nil
     )
-    return element
   }
 
   func createLibraryNavigationTypeSection() -> CPListSection {
-    var libDisplayItems = [CPListImageRowItemRowElement]()
+    var libDisplayItems = [CarPlayImageRowElement]()
     for libDisplayType in appDelegate.storage.settings.accounts.getSetting(activeAccountInfo).read
       .libraryDisplaySettings.inUse {
       guard libDisplayType.isVisibleInCarPlay else { continue }
       let element = createLibraryTypeImageRowElement(type: libDisplayType)
       libDisplayItems.append(element)
     }
-    let libDisplayRow = CPListImageRowItem(
+    let libDisplayRow = CarPlayImageRowCompat.makeRow(
       text: nil,
       elements: libDisplayItems,
       allowsMultipleLines: true
@@ -88,7 +71,7 @@ extension CarPlaySceneDelegate {
     libDisplayRow.handler = { selectedRow, completion in completion() }
     libDisplayRow.listImageRowHandler = { [weak self] item, index, completion in
       guard let self,
-            let selectedTitle = libDisplayItems[index].title,
+            let selectedTitle = libDisplayItems.object(at: index)?.title,
             let displayType = LibraryDisplayType.createByDisplayName(name: selectedTitle)
       else { completion(); return }
 
@@ -134,8 +117,8 @@ extension CarPlaySceneDelegate {
   }
 
   func createPlayRandomSection() -> CPListSection {
-    var playRandomItems = [CPListImageRowItemRowElement]()
-    let playRandomAlbumsItem = CPListImageRowItemRowElement(
+    var playRandomItems = [CarPlayImageRowElement]()
+    let playRandomAlbumsItem = CarPlayImageRowElement(
       image: UIImage.createArtwork(
         with: UIImage.album,
         iconSizeType: .small,
@@ -143,10 +126,11 @@ extension CarPlaySceneDelegate {
         lightDarkMode: traits.userInterfaceStyle.asModeType,
         switchColors: true
       ).carPlayImage(carTraitCollection: traits),
-      title: Self.playRandomAlbumsTitle, subtitle: nil
+      title: Self.playRandomAlbumsTitle,
+      subtitle: nil
     )
     playRandomItems.append(playRandomAlbumsItem)
-    let playRandomSongsItem = CPListImageRowItemRowElement(
+    let playRandomSongsItem = CarPlayImageRowElement(
       image: UIImage.createArtwork(
         with: UIImage.musicalNotes,
         iconSizeType: .small,
@@ -154,11 +138,12 @@ extension CarPlaySceneDelegate {
         lightDarkMode: traits.userInterfaceStyle.asModeType,
         switchColors: true
       ).carPlayImage(carTraitCollection: traits),
-      title: Self.playRandomSongsTitle, subtitle: nil
+      title: Self.playRandomSongsTitle,
+      subtitle: nil
     )
     playRandomItems.append(playRandomSongsItem)
 
-    let playRandomRow = CPListImageRowItem(
+    let playRandomRow = CarPlayImageRowCompat.makeRow(
       text: nil,
       elements: playRandomItems,
       allowsMultipleLines: false
@@ -168,10 +153,10 @@ extension CarPlaySceneDelegate {
       guard let self else { completion(); return }
 
       Task { @MainActor in
-        if playRandomItems[index].title == Self.playRandomAlbumsTitle {
+        if playRandomItems.object(at: index)?.title == Self.playRandomAlbumsTitle {
           triggerPlayRandomAlbums(onlyCached: false)
         }
-        if playRandomItems[index].title == Self.playRandomSongsTitle {
+        if playRandomItems.object(at: index)?.title == Self.playRandomSongsTitle {
           triggerPlayRandomSongsItem(onlyCached: false)
         }
       }
@@ -186,9 +171,9 @@ extension CarPlaySceneDelegate {
   }
 
   func createQuickActionsSection() -> CPListSection? {
-    var quickActionItems = [CPListImageRowItemRowElement]()
+    var quickActionItems = [CarPlayImageRowElement]()
     if appDelegate.player.musicItemCount > 0 {
-      let item = CPListImageRowItemRowElement(
+      let item = CarPlayImageRowElement(
         image: UIImage.createArtwork(
           with: UIImage.musicalNotes,
           iconSizeType: .small,
@@ -196,12 +181,13 @@ extension CarPlaySceneDelegate {
           lightDarkMode: traits.userInterfaceStyle.asModeType,
           switchColors: true
         ).carPlayImage(carTraitCollection: traits),
-        title: Self.continuePlaybackMusicTitle, subtitle: nil
+        title: Self.continuePlaybackMusicTitle,
+        subtitle: nil
       )
       quickActionItems.append(item)
     }
     if appDelegate.player.podcastItemCount > 0 {
-      let item = CPListImageRowItemRowElement(
+      let item = CarPlayImageRowElement(
         image: UIImage.createArtwork(
           with: UIImage.podcast,
           iconSizeType: .small,
@@ -209,12 +195,13 @@ extension CarPlaySceneDelegate {
           lightDarkMode: traits.userInterfaceStyle.asModeType,
           switchColors: true
         ).carPlayImage(carTraitCollection: traits),
-        title: Self.continuePlaybackPodcastTitle, subtitle: nil
+        title: Self.continuePlaybackPodcastTitle,
+        subtitle: nil
       )
       quickActionItems.append(item)
     }
     if appDelegate.storage.settings.accounts.allAccounts.count > 1 {
-      let switchAccountItem = CPListImageRowItemRowElement(
+      let switchAccountItem = CarPlayImageRowElement(
         image: UIImage.createArtwork(
           with: UIImage.userPerson,
           iconSizeType: .small,
@@ -222,14 +209,15 @@ extension CarPlaySceneDelegate {
           lightDarkMode: traits.userInterfaceStyle.asModeType,
           switchColors: true
         ).carPlayImage(carTraitCollection: traits),
-        title: Self.switchAccountTitle, subtitle: nil
+        title: Self.switchAccountTitle,
+        subtitle: nil
       )
       quickActionItems.append(switchAccountItem)
     }
 
     guard !quickActionItems.isEmpty else { return nil }
 
-    let quickActionsRow = CPListImageRowItem(
+    let quickActionsRow = CarPlayImageRowCompat.makeRow(
       text: nil,
       elements: quickActionItems,
       allowsMultipleLines: false
@@ -237,18 +225,19 @@ extension CarPlaySceneDelegate {
     quickActionsRow.handler = { selectedRow, completion in completion() }
     quickActionsRow.listImageRowHandler = { [weak self] item, index, completion in
       guard let self else { completion(); return }
+      let selectedTitle = quickActionItems.object(at: index)?.title
 
       Task { @MainActor in
-        if quickActionItems[index].title == Self.switchAccountTitle {
+        if selectedTitle == Self.switchAccountTitle {
           let _ = try? await interfaceController?
             .pushTemplate(accountSection, animated: true)
         }
-        if quickActionItems[index].title == Self.continuePlaybackMusicTitle ||
-          quickActionItems[index].title == Self.continuePlaybackPodcastTitle {
-          if quickActionItems[index].title == Self.continuePlaybackMusicTitle,
+        if selectedTitle == Self.continuePlaybackMusicTitle ||
+          selectedTitle == Self.continuePlaybackPodcastTitle {
+          if selectedTitle == Self.continuePlaybackMusicTitle,
              appDelegate.player.playerMode != .music {
             appDelegate.player.setPlayerMode(.music)
-          } else if quickActionItems[index].title == Self.continuePlaybackPodcastTitle,
+          } else if selectedTitle == Self.continuePlaybackPodcastTitle,
                     appDelegate.player.playerMode != .podcast {
             appDelegate.player.setPlayerMode(.podcast)
           }

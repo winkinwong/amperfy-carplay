@@ -26,6 +26,8 @@ import SwiftUI
 
 // MARK: - SplitVC
 
+// SplitVC is only instantiated on Mac Catalyst (see AppStoryboard.segueToMainWindow).
+// It relies on the inspector column, which is iOS 26 / macOS 26 only.
 class SplitVC: UISplitViewController {
   public static let sidebarWidth: CGFloat = 250
   public static let inspectorWidth: CGFloat = 300
@@ -69,7 +71,7 @@ class SplitVC: UISplitViewController {
     miniPlayer!.configureForMac()
     guard let miniPlayer else { return }
 
-    let inspectorWidth = viewController(for: .inspector)?.view.bounds.width ?? 0.0
+    let inspectorWidth = inspectorColumnWidth
     displayOrHideInspector()
 
     view.addSubview(miniPlayer.glassContainer)
@@ -105,10 +107,19 @@ class SplitVC: UISplitViewController {
   override func viewWillLayoutSubviews() {
     super.viewWillLayoutSubviews()
 
-    let inspectorWidth = viewController(for: .inspector)?.view.bounds.width ?? 0.0
+    let inspectorWidth = inspectorColumnWidth
 
     miniPlayerLeadingConstraint?.constant = (isSidebarVisible ? primaryColumnWidth : -0) + 40
     miniPlayerTrailingConstraint?.constant = -inspectorWidth - 40
+  }
+
+  /// The inspector column is iOS 26 / macOS 26 only. Older systems simply have no
+  /// inspector, so its width is 0 there.
+  private var inspectorColumnWidth: CGFloat {
+    if #available(iOS 26.0, macCatalyst 26.0, *) {
+      return viewController(for: .inspector)?.view.bounds.width ?? 0.0
+    }
+    return 0.0
   }
 
   override func viewIsAppearing(_ animated: Bool) {
@@ -117,13 +128,18 @@ class SplitVC: UISplitViewController {
     // set min and max sidebar width
     minimumPrimaryColumnWidth = Self.sidebarWidth
     maximumPrimaryColumnWidth = Self.sidebarWidth
-    minimumInspectorColumnWidth = Self.sidebarWidth
-    maximumInspectorColumnWidth = Self.sidebarWidth
+    if #available(iOS 26.0, macCatalyst 26.0, *) {
+      minimumInspectorColumnWidth = Self.sidebarWidth
+      maximumInspectorColumnWidth = Self.sidebarWidth
+    }
     welcomePopupPresenter.displayInfoPopupsIfNeeded()
     miniPlayer?.refreshPlayer()
   }
 
+  /// The inspector column is iOS 26 / macOS 26 only; on older systems there is no place
+  /// to show the lyrics or the queue next to the player, so this does nothing there.
   func displayOrHideInspector() {
+    guard #available(iOS 26.0, macCatalyst 26.0, *) else { return }
     if appDelegate.storage.settings.user.isPlayerLyricsDisplayed {
       let lyricsVC = LyricsVC()
       setViewController(lyricsVC, for: .inspector)

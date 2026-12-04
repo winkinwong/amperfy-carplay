@@ -179,7 +179,12 @@ class LibraryNavigatorConfigurator: NSObject {
   private func editingPressed() {
     let isInEditMode = !collectionView.isEditing
     editButton.title = isInEditMode ? "Done" : "Edit"
-    editButton.style = isInEditMode ? .prominent : .plain
+    // .prominent bar button style is iOS 26 only
+    if #available(iOS 26.0, macCatalyst 26.0, *) {
+      editButton.style = isInEditMode ? .prominent : .plain
+    } else {
+      editButton.style = .plain
+    }
 
     if isInEditMode {
       #if targetEnvironment(macCatalyst) // ok

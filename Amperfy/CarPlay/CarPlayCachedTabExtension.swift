@@ -48,14 +48,14 @@ extension CarPlaySceneDelegate {
   }
 
   func createCachedLibraryNavigationTypeSection() -> CPListSection {
-    var libDisplayItems = [CPListImageRowItemRowElement]()
+    var libDisplayItems = [CarPlayImageRowElement]()
     for libDisplayType in appDelegate.storage.settings.accounts.getSetting(activeAccountInfo).read
       .libraryDisplaySettings.inUse {
       guard libDisplayType.isVisibleInCachedCarPlay else { continue }
       let element = createLibraryTypeImageRowElement(type: libDisplayType)
       libDisplayItems.append(element)
     }
-    let libDisplayRow = CPListImageRowItem(
+    let libDisplayRow = CarPlayImageRowCompat.makeRow(
       text: nil,
       elements: libDisplayItems,
       allowsMultipleLines: true
@@ -63,7 +63,7 @@ extension CarPlaySceneDelegate {
     libDisplayRow.handler = { selectedRow, completion in completion() }
     libDisplayRow.listImageRowHandler = { [weak self] item, index, completion in
       guard let self,
-            let selectedTitle = libDisplayItems[index].title,
+            let selectedTitle = libDisplayItems.object(at: index)?.title,
             let displayType = LibraryDisplayType.createByDisplayName(name: selectedTitle)
       else { completion(); return }
 
@@ -109,8 +109,8 @@ extension CarPlaySceneDelegate {
   }
 
   func createPlayRandomCachedSection() -> CPListSection {
-    var playRandomItems = [CPListImageRowItemRowElement]()
-    let playRandomAlbumsItem = CPListImageRowItemRowElement(
+    var playRandomItems = [CarPlayImageRowElement]()
+    let playRandomAlbumsItem = CarPlayImageRowElement(
       image: UIImage.createArtwork(
         with: UIImage.album,
         iconSizeType: .small,
@@ -118,10 +118,11 @@ extension CarPlaySceneDelegate {
         lightDarkMode: traits.userInterfaceStyle.asModeType,
         switchColors: true
       ).carPlayImage(carTraitCollection: traits),
-      title: Self.playRandomAlbumsTitle, subtitle: nil
+      title: Self.playRandomAlbumsTitle,
+      subtitle: nil
     )
     playRandomItems.append(playRandomAlbumsItem)
-    let playRandomSongsItem = CPListImageRowItemRowElement(
+    let playRandomSongsItem = CarPlayImageRowElement(
       image: UIImage.createArtwork(
         with: UIImage.musicalNotes,
         iconSizeType: .small,
@@ -129,11 +130,12 @@ extension CarPlaySceneDelegate {
         lightDarkMode: traits.userInterfaceStyle.asModeType,
         switchColors: true
       ).carPlayImage(carTraitCollection: traits),
-      title: Self.playRandomSongsTitle, subtitle: nil
+      title: Self.playRandomSongsTitle,
+      subtitle: nil
     )
     playRandomItems.append(playRandomSongsItem)
 
-    let playRandomRow = CPListImageRowItem(
+    let playRandomRow = CarPlayImageRowCompat.makeRow(
       text: nil,
       elements: playRandomItems,
       allowsMultipleLines: false
@@ -142,10 +144,10 @@ extension CarPlaySceneDelegate {
     playRandomRow.listImageRowHandler = { [weak self] item, index, completion in
       guard let self else { completion(); return }
       Task { @MainActor in
-        if playRandomItems[index].title == Self.playRandomAlbumsTitle {
+        if playRandomItems.object(at: index)?.title == Self.playRandomAlbumsTitle {
           triggerPlayRandomAlbums(onlyCached: true)
         }
-        if playRandomItems[index].title == Self.playRandomSongsTitle {
+        if playRandomItems.object(at: index)?.title == Self.playRandomSongsTitle {
           triggerPlayRandomSongsItem(onlyCached: true)
         }
       }

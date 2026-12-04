@@ -245,11 +245,14 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
   struct EntityImageRowContainer {
     let entity: AbstractLibraryEntity
     let item: HomeItem
-    var homeRow: [CPListImageRowItemRowElement]
-    var detailRow: [CPListImageRowItemRowElement]
+    var homeRow: [CarPlayImageRowElement]
+    var detailRow: [CarPlayImageRowElement]
   }
 
   var homeImageRows: [HomeSection: CPListImageRowItem] = [:]
+  /// The elements each home row was built from. Kept separately because
+  /// `CPListImageRowItem.elements` is iOS 26 only.
+  var homeImageRowElements: [HomeSection: [CarPlayImageRowElement]] = [:]
   var homeRowData: [HomeSection: [HomeItem]] = [:]
   var homeArtworkUpdate: [String: EntityImageRowContainer] = [:] // String is Artwork.uniqueID
 
@@ -484,16 +487,28 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
 
     // refresh Home image rows
     if let container = homeArtworkUpdate[downloadNotification.id] {
-      var imageRowImages = container.homeRow
-      imageRowImages.append(contentsOf: container.detailRow)
       let image = LibraryEntityImage.getImageToDisplayImmediately(
         libraryEntity: container.entity,
         themePreference: getPreference(activeAccountInfo).theme,
         artworkDisplayPreference: getPreference(activeAccountInfo).artworkDisplayPreference,
         useCache: false
-      )
-      for rowImage in imageRowImages {
-        rowImage.image = image.carPlayImage(carTraitCollection: traits)
+      ).carPlayImage(carTraitCollection: traits)
+      // CarPlayImageRowElement is immutable, so the rows are rebuilt from the cache
+      var imageRowImages = container.homeRow
+      imageRowImages.append(contentsOf: container.detailRow)
+      for (section, elements) in homeImageRowElements {
+        let updated = elements.map { element -> CarPlayImageRowElement in
+          guard imageRowImages.contains(where: { $0 == element }) else { return element }
+          return CarPlayImageRowElement(
+            image: image,
+            title: element.title,
+            subtitle: element.subtitle
+          )
+        }
+        homeImageRowElements[section] = updated
+        if let row = homeImageRows[section] {
+          CarPlayImageRowCompat.setElements(updated, on: row)
+        }
       }
     }
 
@@ -505,24 +520,20 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
        listTemplate.sections.count == 1,
        let detailRow = listTemplate.sections.first?.items.first as? CPListImageRowItem,
        var container = homeArtworkUpdate[downloadNotification.id] {
-      var newCreatedRowImages = [CPListImageRowItemRowElement]()
-      for detailRowImage in container.detailRow {
-        if let elementIndex = detailRow.elements.firstIndex(where: { $0 == detailRowImage }) {
-          let image = LibraryEntityImage.getImageToDisplayImmediately(
-            libraryEntity: container.entity,
-            themePreference: getPreference(activeAccountInfo).theme,
-            artworkDisplayPreference: getPreference(activeAccountInfo).artworkDisplayPreference,
-            useCache: false
-          )
-          let newElement = CPListImageRowItemRowElement(
-            image: image.carPlayImage(carTraitCollection: traits),
-            title: container.item.playableContainable.name,
-            subtitle: container.item.playableContainable.subtitle
-          )
-          detailRow.elements[elementIndex] = newElement
-          newCreatedRowImages.append(newElement)
-        }
+      let image = LibraryEntityImage.getImageToDisplayImmediately(
+        libraryEntity: container.entity,
+        themePreference: getPreference(activeAccountInfo).theme,
+        artworkDisplayPreference: getPreference(activeAccountInfo).artworkDisplayPreference,
+        useCache: false
+      ).carPlayImage(carTraitCollection: traits)
+      let newCreatedRowImages = container.detailRow.map { element in
+        CarPlayImageRowElement(
+          image: image,
+          title: element.title,
+          subtitle: element.subtitle
+        )
       }
+      CarPlayImageRowCompat.setElements(newCreatedRowImages, on: detailRow)
       container.detailRow = newCreatedRowImages
     }
 

@@ -56,7 +56,10 @@ final class TabBarModernTabs {
           .getController(account: self.account)
       )
     }
-    searchTab.automaticallyActivatesSearch = true
+    // automaticallyActivatesSearch is iOS 26 only
+    if #available(iOS 26.0, macCatalyst 26.0, *) {
+      searchTab.automaticallyActivatesSearch = true
+    }
     fixTabs.append(searchTab)
     self.searchTab = searchTab
 

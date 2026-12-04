@@ -865,9 +865,12 @@ class EntityPreviewActionBuilder {
     } else if let popupPlayer = rootView as? PopupPlayerVC {
       popupPlayer.tableView.reloadData()
     }
-    if let splitVC = rootView as? SplitVC,
-       let queueVC = splitVC.viewController(for: .inspector) as? QueueVC {
-      queueVC.tableView?.reloadData()
+    if let splitVC = rootView as? SplitVC {
+      // the inspector column is iOS 26 only
+      if #available(iOS 26.0, macCatalyst 26.0, *),
+         let queueVC = splitVC.viewController(for: .inspector) as? QueueVC {
+        queueVC.tableView?.reloadData()
+      }
     }
   }
 }

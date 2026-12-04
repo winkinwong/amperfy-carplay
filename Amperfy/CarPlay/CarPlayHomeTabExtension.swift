@@ -48,7 +48,7 @@ extension CarPlaySceneDelegate {
         if alreadyCreatedData !=
           requestedData {
           let imageRowElements = createHomeRowImageElements(section: section, isDetail: false)
-          row.elements = imageRowElements
+          CarPlayImageRowCompat.setElements(imageRowElements, on: row)
         }
         imageRows.append(row)
       } else if let row = createHomeRow(section: section, isDetailTemplate: false) {
@@ -79,7 +79,7 @@ extension CarPlaySceneDelegate {
       title = "Refresh"
     }
 
-    let row = CPListImageRowItem(
+    let row = CarPlayImageRowCompat.makeRow(
       text: title,
       elements: imageRowElements,
       allowsMultipleLines: isDetailTemplate
@@ -114,7 +114,7 @@ extension CarPlaySceneDelegate {
             break
           }
           if section.isRandomSection {
-            row.elements = createHomeRowImageElements(section: section, isDetail: true)
+            CarPlayImageRowCompat.setElements(createHomeRowImageElements(section: section, isDetail: true), on: row)
           }
           completion()
         }
@@ -167,7 +167,7 @@ extension CarPlaySceneDelegate {
     section: HomeSection,
     isDetail: Bool
   )
-    -> [CPListImageRowItemRowElement] {
+    -> [CarPlayImageRowElement] {
     guard let sharedHome else { return [] }
 
     let alreadyCreatedData = homeRowData[section]
@@ -175,7 +175,7 @@ extension CarPlaySceneDelegate {
     if !isDetail,
        alreadyCreatedData ==
        requestedData {
-      return homeImageRows[section]?.elements as? [CPListImageRowItemRowElement] ?? []
+      return homeImageRowElements[section] ?? []
     }
     if !isDetail {
       homeRowData[section] = requestedData
@@ -185,7 +185,7 @@ extension CarPlaySceneDelegate {
       }
     }
 
-    var imageRowElements = [CPListImageRowItemRowElement]()
+    var imageRowElements = [CarPlayImageRowElement]()
     let items = requestedData ?? []
     for item in items {
       var image: UIImage?
@@ -214,7 +214,7 @@ extension CarPlaySceneDelegate {
             .getArtworkCollection(theme: getPreference(activeAccountInfo).theme).defaultArtworkType
         )
 
-      let element = CPListImageRowItemRowElement(
+      let element = CarPlayImageRowElement(
         image: displayImage,
         title: item.playableContainable.name,
         subtitle: item.playableContainable.subtitle
@@ -234,6 +234,10 @@ extension CarPlaySceneDelegate {
         }
       }
       imageRowElements.append(element)
+    }
+    if !isDetail {
+      // cache what the row was built from; CPListImageRowItem.elements is iOS 26 only
+      homeImageRowElements[section] = imageRowElements
     }
     return imageRowElements
   }

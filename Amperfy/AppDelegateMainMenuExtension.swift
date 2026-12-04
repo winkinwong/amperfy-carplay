@@ -23,7 +23,10 @@ import AmperfyKit
 @preconcurrency import UIKit
 
 extension AppDelegate {
+  /// `UIMainMenuSystem` is iOS 26 / macOS 26 only. On older systems there is no
+  /// system-provided main menu to configure, so this is a no-op there.
   func configureMainMenu() {
+    guard #available(iOS 26.0, macCatalyst 26.0, *) else { return }
     let config = UIMainMenuSystem.Configuration()
     config.newScenePreference = .removed
     config.documentPreference = .removed
@@ -41,9 +44,12 @@ extension AppDelegate {
   }
 
   public func rebuildMainMenu() {
-    UIMenuSystem.main.setNeedsRebuild()
+    if #available(iOS 26.0, macCatalyst 26.0, *) {
+      UIMainMenuSystem.shared.setNeedsRebuild()
+    }
   }
 
+  @available(iOS 26.0, macCatalyst 26.0, *)
   private func buildMainMenu(with builder: any UIMenuBuilder) {
     guard builder.system == .main else { return }
 
