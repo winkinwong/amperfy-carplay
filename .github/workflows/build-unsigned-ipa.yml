@@ -19,38 +19,73 @@ on:
     tags:
       - "v*"
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build unsigned IPA
+    # macos-15 ships Xcode 26.x images; the default toolchain is 16.4 and has no
+    # iOS 26 SDK, so the Xcode version is selected explicitly below.
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Show Xcode version
-        run: xcodebuild -version
-
-      - name: Pick an installed iOS SDK
-        id: sdk
+      - name: Select an Xcode with the iOS 26 SDK
+        id: xcode
         run: |
-          SDK_VERSION=$(xcodebuild -showsdks | grep -o 'iphoneos[0-9.]*' | head -1 | sed 's/iphoneos//')
-          echo "Using iOS SDK $SDK_VERSION"
-          echo "version=$SDK_VERSION" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          echo "All installed Xcode versions:"
+          ls -d /Applications/Xcode*.app || true
+
+          # Prefer the newest Xcode 26.x, since UIGlassEffect / UITabAccessory and the
+          # other Liquid Glass symbols only exist in the iOS 26 SDK.
+          CANDIDATES=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V || true)
+          if [ -z "$CANDIDATES" ]; then
+            echo "::error::No Xcode 26 found on this runner. The iOS 26 SDK is required."
+            exit 1
+          fi
+          SELECTED=$(echo "$CANDIDATES" | tail -1)
+          echo "Selecting $SELECTED"
+          sudo xcode-select -s "$SELECTED"
+          xcodebuild -version
+
+          SDK_MAJOR=$(xcodebuild -showsdks | grep -o 'iphoneos[0-9]*' | head -1 | sed 's/iphoneos//')
+          echo "iOS SDK major: $SDK_MAJOR"
+          if [ "${SDK_MAJOR:-0}" -lt 26 ]; then
+            echo "::error::iOS SDK $SDK_MAJOR found, but iOS 26 is required to compile the Liquid Glass APIs."
+            exit 1
+          fi
+          echo "selected=$SELECTED" >> "$GITHUB_OUTPUT"
+
+      - name: Neutralize the SwiftFormat build phase
+        # The project runs ./BuildTools/applyFormat.sh on every build, which would
+        # compile SwiftFormat from source and rewrite the working tree. A no-op binary
+        # makes that phase skip the compile and leave the sources untouched.
+        run: |
+          set -euo pipefail
+          mkdir -p BuildTools/.build/release
+          printf '#!/bin/sh\nexit 0\n' > BuildTools/.build/release/swiftformat
+          chmod +x BuildTools/.build/release/swiftformat
+          echo "swiftformat shim installed"
 
       - name: Resolve Swift packages
         run: |
+          set -o pipefail
           xcodebuild -resolvePackageDependencies \
             -project Amperfy.xcodeproj \
-            -scheme Amperfy
+            -scheme Amperfy \
+            -derivedDataPath build
 
       - name: Build for device (no code signing)
         env:
           CONFIGURATION: ${{ github.event.inputs.configuration || 'Release' }}
         run: |
           set -o pipefail
-          # xcbeautify is not guaranteed on the runner: fall back to plain output
           FORMATTER="cat"
           if command -v xcbeautify >/dev/null 2>&1; then
             FORMATTER="xcbeautify"
@@ -66,7 +101,9 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \
             ENABLE_BITCODE=NO \
-            | $FORMATTER
+            | tee build.log | $FORMATTER
+          # keep the raw log for the failure artifact
+          echo "build finished"
 
       - name: Package into an unsigned IPA
         run: |
@@ -74,18 +111,21 @@ jobs:
           APP_PATH=$(find build/Build/Products -name "Amperfy.app" -maxdepth 3 -type d | head -1)
           if [ -z "$APP_PATH" ]; then
             echo "::error::Amperfy.app not found"
-            find build/Build/Products -maxdepth 3 -type d
+            find build/Build/Products -maxdepth 3 -type d || true
             exit 1
           fi
           echo "App bundle: $APP_PATH"
-          rm -rf Payload Amperfy.ipa
+          rm -rf Payload Amperfy-unsigned.ipa
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
           # a jailbroken device signs the binary itself; a stale signature would break it
           rm -rf Payload/Amperfy.app/_CodeSignature
           zip -qry Amperfy-unsigned.ipa Payload
           ls -lh Amperfy-unsigned.ipa
-          unzip -l Amperfy-unsigned.ipa | head -20
+          echo "--- bundle contents (top level) ---"
+          ls Payload/Amperfy.app | head -30
+          echo "--- verify minimum OS version ---"
+          /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" Payload/Amperfy.app/Info.plist || true
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
@@ -100,6 +140,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: build-log
-          path: build/Logs
+          path: |
+            build.log
+            build/Logs
           if-no-files-found: ignore
           retention-days: 7
