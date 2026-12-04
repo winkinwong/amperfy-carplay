@@ -155,8 +155,26 @@ public final class ClientCertificateManager: @unchecked Sendable {
     else { return nil }
     return ClientCertificateInfo(
       subjectName: SecCertificateCopySubjectSummary(cert) as String? ?? "Unknown",
-      expirationDate: SecCertificateCopyNotValidAfterDate(cert) as Date?
+      expirationDate: Self.expirationDate(of: cert)
     )
+  }
+
+  /// `SecCertificateCopyNotValidAfterDate` is iOS 18+, so the validity period is read
+  /// from the DER encoded certificate instead. Returns `nil` when it cannot be parsed.
+  private static func expirationDate(of cert: SecCertificate) -> Date? {
+    if #available(iOS 18.0, macCatalyst 18.0, *) {
+      return SecCertificateCopyNotValidAfterDate(cert) as Date?
+    }
+    guard let values = SecCertificateCopyValues(
+      cert,
+      [kSecOIDX509V1ValidityNotAfter] as CFArray,
+      nil
+    ) as? [String: Any],
+      let notAfter = values[kSecOIDX509V1ValidityNotAfter as String] as? [String: Any],
+      let interval = notAfter[kSecPropertyKeyValue as String] as? TimeInterval
+    else { return nil }
+    // the value is the number of seconds since the reference date (2001-01-01)
+    return Date(timeIntervalSinceReferenceDate: interval)
   }
 
   /// Moves the certificate to another tag, e.g. from the login tag to the account after login.
@@ -199,10 +217,11 @@ public final class ClientCertificateManager: @unchecked Sendable {
   private static func importIdentity(pkcs12: Data, password: String) throws -> SecIdentity {
     // Memory only: on the Mac the identity would otherwise also be added to the keychain, and
     // importing the same file again would fail as a duplicate.
-    let options: [String: Any] = [
-      kSecImportExportPassphrase as String: password,
-      kSecImportToMemoryOnly as String: true,
-    ]
+    // kSecImportToMemoryOnly is iOS 18+; on iOS 17 the import falls back to the keychain.
+    var options: [String: Any] = [kSecImportExportPassphrase as String: password]
+    if #available(iOS 18.0, macCatalyst 18.0, *) {
+      options[kSecImportToMemoryOnly as String] = true
+    }
     var rawItems: CFArray?
     let status = SecPKCS12Import(pkcs12 as CFData, options as CFDictionary, &rawItems)
 

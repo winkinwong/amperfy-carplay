@@ -21,8 +21,8 @@
 
 import CoreData
 import Foundation
+import os
 import os.log
-import Synchronization
 
 // MARK: - BackgroundSyncRunState
 
@@ -112,8 +112,10 @@ public final class BackgroundLibrarySyncer: NSObject, AbstractBackgroundLibraryS
     var task: Task<(), Never>?
   }
 
-  /// Run state and task change together, so two runs never overlap
-  private let state = Mutex(LockedState())
+  /// Run state and task change together, so two runs never overlap.
+  /// `Mutex` (Synchronization) is iOS 18+; `OSAllocatedUnfairLock` offers the same
+  /// `withLock` semantics from iOS 16 on.
+  private let state = OSAllocatedUnfairLock(initialState: LockedState())
 
   @MainActor
   init(
