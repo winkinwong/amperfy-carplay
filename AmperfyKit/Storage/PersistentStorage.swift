@@ -262,22 +262,47 @@ public class CoreDataPersistentManager: CoreDataManagable {
          * The store could not be migrated to the current model version.
          Check the error message to determine what the actual problem was.
          */
-        // Log everything that helps on device: the path, the domain/code and the full
-        // userInfo. A bare fatalError leaves no trace in the crash report.
-        NSLog(
-          "Amperfy/CoreData: failed to load store. path=%@ domain=%@ code=%ld userInfo=%@ underlying=%@",
-          storeDescription.url?.path ?? "-",
-          error.domain,
-          error.code,
-          error.userInfo.description,
-          (error.userInfo[NSUnderlyingErrorKey] as? NSError)?.description ?? "-"
-        )
+        // NSLog does not survive into the crash report, so the details are also
+        // written to a file next to the store. That file is readable over SSH.
+        let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError
+        let details = """
+        Amperfy/CoreData: failed to load store
+          storeURL    = \(storeDescription.url?.path ?? "-")
+          domain      = \(error.domain)
+          code        = \(error.code)
+          userInfo    = \(error.userInfo)
+          underlying  = \(underlying?.description ?? "-")
+          underlyingDomain = \(underlying?.domain ?? "-")
+          underlyingCode   = \(underlying?.code ?? -1)
+          underlyingUserInfo = \(underlying?.userInfo.description ?? "-")
+        """
+        NSLog("%@", details)
+        Self.writeDiagnostic(details, storeURL: storeDescription.url)
         fatalError("Unresolved error \(error), \(error.userInfo)")
       }
     })
 
     return container
   }()
+
+  /// Writes a diagnostic text next to the store, so the reason for a failed
+  /// `loadPersistentStores` can be read over SSH even though the app terminates.
+  private static func writeDiagnostic(_ text: String, storeURL: URL?) {
+    let candidates = [
+      storeURL?.deletingLastPathComponent().appendingPathComponent("amperfy-coredata-error.log"),
+      URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("amperfy-coredata-error.log"),
+      URL(fileURLWithPath: "/var/mobile/Library/Logs/amperfy-coredata-error.log"),
+    ]
+    for url in candidates {
+      guard let url else { continue }
+      do {
+        try text.write(to: url, atomically: true, encoding: .utf8)
+        return
+      } catch {
+        continue
+      }
+    }
+  }
 
   @MainActor
   lazy var context: NSManagedObjectContext = {
