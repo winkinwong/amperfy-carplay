@@ -24,11 +24,25 @@ import UIKit
 
 // MARK: - TabBarVC
 
+/// Main window host on iOS.
+///
+/// iOS 18 introduced `UITab` / `UITabGroup` / `UITabAccessory`, iOS 26 added the floating
+/// tab accessory the mini player lives in. iOS 17 has neither, so the tab bar and the mini
+/// player are built the "classic" way there. Both paths are kept in this class, but every
+/// iOS 18+ type lives in `TabBarModernTabs` and is only touched inside `#available` blocks:
+/// Swift does not allow `@available` on stored properties.
 class TabBarVC: UITabBarController {
-  private var libraryGroup: UITabGroup?
-  private var searchTab: UISearchTab?
-  private var homeTab: UITab?
   private let account: Account
+
+  /// Holds the iOS 18+ tab objects. Typed `AnyObject?` on purpose: a stored property
+  /// cannot be annotated with `@available`, so the concrete type is only used inside
+  /// `#available(iOS 18.0, *)` blocks.
+  private var modernTabs: AnyObject?
+
+  /// The tab that hosts the library (iOS 17 only). On iOS 18+ the library is a `UITabGroup`.
+  private var legacyLibraryNavigationController: OfflineIndicatingNavigationController?
+  /// Search tab (iOS 17 only).
+  private var legacySearchNavigationController: OfflineIndicatingNavigationController?
 
   init(account: Account) {
     self.account = account
@@ -44,61 +58,15 @@ class TabBarVC: UITabBarController {
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    var fixTabs = [UITab]()
-
-    searchTab = UISearchTab { _ in
-      OfflineIndicatingNavigationController(
-        rootViewController: TabNavigatorItem.search
-          .getController(account: self.account)
-      )
-    }
-    searchTab!.automaticallyActivatesSearch = true
-    fixTabs.append(searchTab!)
-
-    homeTab = UITab(
-      title: TabNavigatorItem.home.title,
-      image: TabNavigatorItem.home.icon,
-      identifier: "Tabs.\(TabNavigatorItem.home.title)"
-    ) { _ in
-      OfflineIndicatingNavigationController(
-        rootViewController: TabNavigatorItem.home
-          .getController(account: self.account)
-      )
-    }
-    fixTabs.append(homeTab!)
-
-    // all library tabs in the order arranged by the user, the ones not in use are hidden
-    let librarySettings = appDelegate.storage.settings.accounts
-      .getSetting(account.info).read
-      .libraryDisplaySettings
-    let libraryTabs = librarySettings.order
-      .compactMap { item in
-        let tab = UITab(
-          title: item.displayName,
-          image: item.image,
-          identifier: "Tabs.\(item.displayName)"
-        ) { tab in
-          item.controller(account: self.account, settings: self.appDelegate.storage.settings)
-        }
-        tab.allowsHiding = true
-        tab.isHiddenByDefault = !librarySettings.isVisible(libraryType: item)
-        return tab
-      }
-
-    libraryGroup = UITabGroup(
-      title: "Library",
-      image: .musicLibrary,
-      identifier: "Tabs.Library",
-      children: libraryTabs
-    ) { tab in
-      AppStoryboard.Main.segueToLibrary(account: self.account)
-    }
-    libraryGroup!.managingNavigationController = OfflineIndicatingNavigationController()
-    libraryGroup!.allowsReordering = true
-    fixTabs.append(libraryGroup!)
-
     delegate = self
-    tabs = fixTabs
+
+    if #available(iOS 18.0, *) {
+      let modernTabs = TabBarModernTabs(tabBarVC: self, account: account)
+      modernTabs.applyToTabBar()
+      self.modernTabs = modernTabs
+    } else {
+      configureLegacyTabs()
+    }
 
     NotificationCenter.default.addObserver(
       self,
@@ -114,22 +82,11 @@ class TabBarVC: UITabBarController {
       object: nil
     )
 
-    applyToolbarPlayerCollapseMode()
+    configureMiniPlayer()
 
-    miniPlayer = MiniPlayerView(player: appDelegate.player)
-    miniPlayer!.configureForiOS()
-    miniPlayer!.glassContainer.translatesAutoresizingMaskIntoConstraints = false
-
-    let accessory = UITabAccessory(contentView: miniPlayer!.glassContainer)
-    bottomAccessory = accessory
-
-    heightConstraint = miniPlayer!.glassContainer.heightAnchor.constraint(equalToConstant: 48.0)
-    heightConstraint?.isActive = true
-    compactWidthConstraint = miniPlayer!.glassContainer.widthAnchor
-      .constraint(equalTo: miniPlayer!.glassContainer.superview!.widthAnchor)
-
-    miniPlayer!.tabAccessoryTraitChangeCB = configureTraitChangesForMiniPlayer
-    configureTraitChangesForMiniPlayer()
+    if #available(iOS 26.0, macCatalyst 26.0, *) {
+      applyToolbarPlayerCollapseMode()
+    }
 
     registerForTraitChanges(
       [UITraitUserInterfaceStyle.self, UITraitHorizontalSizeClass.self],
@@ -145,6 +102,112 @@ class TabBarVC: UITabBarController {
     }
   }
 
+  // MARK: - Legacy (iOS 17) tab bar
+
+  /// iOS 17 has no `UITab` / `UITabGroup`: build the classic three tab layout
+  /// (Search, Home, Library) with `tabBarItem`s instead.
+  private func configureLegacyTabs() {
+    let searchNav = OfflineIndicatingNavigationController(
+      rootViewController: TabNavigatorItem.search.getController(account: account)
+    )
+    searchNav.tabBarItem = UITabBarItem(
+      title: TabNavigatorItem.search.title,
+      image: TabNavigatorItem.search.icon,
+      selectedImage: nil
+    )
+
+    let homeNav = OfflineIndicatingNavigationController(
+      rootViewController: TabNavigatorItem.home.getController(account: account)
+    )
+    homeNav.tabBarItem = UITabBarItem(
+      title: TabNavigatorItem.home.title,
+      image: TabNavigatorItem.home.icon,
+      selectedImage: nil
+    )
+
+    let libraryNav = OfflineIndicatingNavigationController(
+      rootViewController: AppStoryboard.Main.segueToLibrary(account: account)
+    )
+    libraryNav.tabBarItem = UITabBarItem(
+      title: "Library",
+      image: .musicLibrary,
+      selectedImage: nil
+    )
+
+    legacySearchNavigationController = searchNav
+    legacyLibraryNavigationController = libraryNav
+
+    viewControllers = [searchNav, homeNav, libraryNav]
+    selectedIndex = 1 // Home, like on iOS 18+
+  }
+
+  // MARK: - Mini player hosting
+
+  /// iOS 26 puts the mini player into the floating tab accessory. iOS 17 has no such
+  /// concept, so the mini player is added as a plain subview pinned above the tab bar.
+  private func configureMiniPlayer() {
+    let miniPlayer = MiniPlayerView(player: appDelegate.player)
+    miniPlayer.configureForiOS()
+    self.miniPlayer = miniPlayer
+
+    if #available(iOS 26.0, macCatalyst 26.0, *) {
+      miniPlayer.glassContainer.translatesAutoresizingMaskIntoConstraints = false
+      let accessory = UITabAccessory(contentView: miniPlayer.glassContainer)
+      bottomAccessory = accessory
+
+      heightConstraint = miniPlayer.glassContainer.heightAnchor.constraint(equalToConstant: 48.0)
+      heightConstraint?.isActive = true
+      compactWidthConstraint = miniPlayer.glassContainer.widthAnchor
+        .constraint(equalTo: miniPlayer.glassContainer.superview!.widthAnchor)
+
+      miniPlayer.tabAccessoryTraitChangeCB = configureTraitChangesForMiniPlayer
+      configureTraitChangesForMiniPlayer()
+    } else {
+      configureLegacyMiniPlayerHost(miniPlayer: miniPlayer)
+    }
+  }
+
+  /// Pins the mini player above the tab bar and reserves the matching space through
+  /// `getSafeAreaExtension()`, which `extendSafeAreaToAccountForMiniPlayer()` already
+  /// applies to every scrolling screen.
+  private func configureLegacyMiniPlayerHost(miniPlayer: MiniPlayerView) {
+    let container = miniPlayer.glassContainer
+    container.translatesAutoresizingMaskIntoConstraints = false
+    // the tab accessory rounds the mini player on iOS 26; as a plain subview it needs
+    // the rounding itself
+    GlassCompat.applyCorners(to: container, radius: 24)
+    view.addSubview(container)
+
+    legacyMiniPlayerLeadingConstraint = container.leadingAnchor.constraint(
+      equalTo: view.safeAreaLayoutGuide.leadingAnchor,
+      constant: 8
+    )
+    legacyMiniPlayerTrailingConstraint = container.trailingAnchor.constraint(
+      equalTo: view.safeAreaLayoutGuide.trailingAnchor,
+      constant: -8
+    )
+    legacyMiniPlayerBottomConstraint = container.bottomAnchor.constraint(
+      equalTo: tabBar.topAnchor,
+      constant: -8
+    )
+    legacyMiniPlayerHeightConstraint = container.heightAnchor.constraint(equalToConstant: 48)
+
+    NSLayoutConstraint.activate([
+      legacyMiniPlayerLeadingConstraint!,
+      legacyMiniPlayerTrailingConstraint!,
+      legacyMiniPlayerBottomConstraint!,
+      legacyMiniPlayerHeightConstraint!,
+    ])
+
+    // the tab bar must not cover the mini player while the content scrolls underneath
+    view.bringSubviewToFront(container)
+  }
+
+  private var legacyMiniPlayerLeadingConstraint: NSLayoutConstraint?
+  private var legacyMiniPlayerTrailingConstraint: NSLayoutConstraint?
+  private var legacyMiniPlayerBottomConstraint: NSLayoutConstraint?
+  private var legacyMiniPlayerHeightConstraint: NSLayoutConstraint?
+
   private func mainContent() -> UIView {
     // Attempt to find the main content view controller's view if the sidebar is visible.
     // Fallback to self.view.safeAreaLayoutGuide.leadingAnchor otherwise.
@@ -159,8 +222,11 @@ class TabBarVC: UITabBarController {
   var heightConstraint: NSLayoutConstraint?
   var compactWidthConstraint: NSLayoutConstraint?
 
+  /// iOS 26 only: sizes the mini player for the tab accessory slot.
   func configureTraitChangesForMiniPlayer() {
     guard let miniPlayer else { return }
+    guard #available(iOS 26.0, macCatalyst 26.0, *) else { return }
+
     let isInline = miniPlayer.glassContainer.traitCollection.tabAccessoryEnvironment == .inline
 
     if traitCollection.horizontalSizeClass == .regular {
@@ -198,12 +264,19 @@ class TabBarVC: UITabBarController {
   override func viewWillLayoutSubviews() {
     super.viewWillLayoutSubviews()
     configureTraitChangesForMiniPlayer()
+    if let miniPlayerContainer = miniPlayer?.glassContainer {
+      view.bringSubviewToFront(miniPlayerContainer)
+    }
   }
 
   override func viewIsAppearing(_ animated: Bool) {
     super.viewIsAppearing(animated)
     refresh()
-    selectedTab = homeTab
+    if #available(iOS 18.0, *) {
+      (modernTabs as? TabBarModernTabs)?.selectHomeTab()
+    } else {
+      selectedIndex = 1
+    }
     welcomePopupPresenter.displayInfoPopupsIfNeeded()
   }
 
@@ -218,59 +291,46 @@ class TabBarVC: UITabBarController {
   }
 
   func applyToolbarPlayerCollapseMode() {
+    guard #available(iOS 26.0, macCatalyst 26.0, *) else { return }
     tabBarMinimizeBehavior = appDelegate.storage.settings.user
       .isToolbarPlayerAutoCollapse ? .onScrollDown : .never
   }
 
+  /// On iOS 17 the library is a single list, so the user's library order is applied by
+  /// `LibraryVC` itself. On iOS 18+ the order and visibility of the library tabs is
+  /// owned by `TabBarModernTabs`.
   func refresh() {
-    guard let libraryGroup else { return }
-    let config = appDelegate.storage.settings.accounts.getSetting(account.info).read
-      .libraryDisplaySettings
-    libraryGroup.displayOrderIdentifiers = config.order.compactMap { "Tabs.\($0.displayName)" }
-    for tab in libraryGroup.displayOrder {
-      guard let item = LibraryDisplayType.createByDisplayName(name: tab.title) else { continue }
-      if let _ = config.inUse.first(where: { $0 == item }) {
-        tab.isHidden = false
-      } else {
-        tab.isHidden = true
-      }
-    }
+    guard #available(iOS 18.0, *) else { return }
+    (modernTabs as? TabBarModernTabs)?.refresh()
   }
 
   public func push(vc: UIViewController) {
-    guard let libraryGroup else { return }
-    // Select the library first: changing the selection rebuilds the managed navigation stack,
-    // which would otherwise drop a view controller pushed beforehand (no back button).
-    if selectedTab?.managingTabGroup !== libraryGroup, selectedTab !== libraryGroup {
-      selectedTab = libraryGroup
+    if #available(iOS 18.0, *) {
+      (modernTabs as? TabBarModernTabs)?.push(vc: vc)
+    } else {
+      pushLegacy(vc: vc)
     }
-    libraryGroup.managingNavigationController?.pushViewController(vc, animated: true)
+  }
+
+  /// iOS 17: push onto the currently selected tab so the user stays where they are.
+  /// Falls back to the library tab when the current tab has no navigation stack.
+  private func pushLegacy(vc: UIViewController) {
+    let currentNav = (selectedViewController as? UINavigationController)
+    if let currentNav {
+      currentNav.pushViewController(vc, animated: true)
+    } else if let libraryNav = legacyLibraryNavigationController {
+      selectedIndex = 2
+      libraryNav.pushViewController(vc, animated: true)
+    }
   }
 }
 
 // MARK: UITabBarControllerDelegate
 
 extension TabBarVC: UITabBarControllerDelegate {
+  @available(iOS 18.0, *)
   func tabBarControllerDidEndEditing(_ tabBarController: UITabBarController) {
-    var order = [LibraryDisplayType]()
-    var visibleItems = Set<LibraryDisplayType>()
-    guard let libraryGroup else { return }
-    // display order contains the hidden tabs too -> keep their position
-    for tab in libraryGroup.displayOrder {
-      guard let item = LibraryDisplayType.createByDisplayName(name: tab.title) else { continue }
-      order.append(item)
-      if !tab.isHidden {
-        visibleItems.insert(item)
-      }
-    }
-    appDelegate.storage.settings.accounts
-      .updateSetting(account.info) { accountSettings in
-        accountSettings.libraryDisplaySettings = LibraryDisplaySettings(
-          order: order,
-          inUse: visibleItems
-        )
-      }
-    NotificationCenter.default.post(name: .LibraryItemsChanged, object: nil, userInfo: nil)
+    (modernTabs as? TabBarModernTabs)?.handleTabEditingEnded()
   }
 }
 
@@ -282,37 +342,60 @@ extension TabBarVC: MainSceneHostingViewController {
   }
 
   public func pushLibraryCategory(vc: UIViewController) {
-    guard let libraryGroup else { return }
-    libraryGroup.managingNavigationController?.popToRootViewController(animated: false)
-    push(vc: vc)
+    if #available(iOS 18.0, *) {
+      (modernTabs as? TabBarModernTabs)?.pushLibraryCategory(vc: vc)
+    } else {
+      guard let libraryNav = legacyLibraryNavigationController else { return }
+      selectedIndex = 2
+      libraryNav.popToRootViewController(animated: false)
+      libraryNav.pushViewController(vc, animated: true)
+    }
   }
 
   func pushTabCategory(tabCategory: TabNavigatorItem) {
-    switch tabCategory {
-    case .home:
-      selectedTab = homeTab
-    case .search:
-      selectedTab = searchTab
+    if #available(iOS 18.0, *) {
+      (modernTabs as? TabBarModernTabs)?.pushTabCategory(tabCategory: tabCategory)
+    } else {
+      switch tabCategory {
+      case .home:
+        selectedIndex = 1
+      case .search:
+        selectedIndex = 0
+      }
     }
     configureTraitChangesForMiniPlayer()
   }
 
   func displaySearch() {
-    guard let searchTab else { return }
+    if #available(iOS 18.0, *) {
+      (modernTabs as? TabBarModernTabs)?.displaySearch()
+    } else {
+      displayLegacySearch()
+    }
+  }
+
+  private func displayLegacySearch() {
+    guard let searchNav = legacySearchNavigationController else { return }
     visualizePopupPlayer(direction: .close, animated: true) {
-      self.selectedTab = searchTab
-      searchTab.viewController?.navigationController?.popToRootViewController(animated: false)
+      self.selectedIndex = 0
+      searchNav.popToRootViewController(animated: false)
       Task {
         try? await Task.sleep(nanoseconds: 500_000_000)
-        if let searchTabVC = searchTab.viewController?.navigationController?
-          .topViewController as? SearchVC {
-          searchTabVC.activateSearchBar()
+        if let searchVC = searchNav.topViewController as? SearchVC {
+          searchVC.activateSearchBar()
         }
       }
     }
   }
 
   func getSafeAreaExtension() -> CGFloat {
-    0.0
+    if #available(iOS 26.0, macCatalyst 26.0, *) {
+      return 0.0
+    }
+    // reserve the space the legacy mini player occupies above the tab bar
+    guard let height = legacyMiniPlayerHeightConstraint?.constant,
+          let bottom = legacyMiniPlayerBottomConstraint?.constant
+    else { return 0.0 }
+    return height - bottom
   }
 }

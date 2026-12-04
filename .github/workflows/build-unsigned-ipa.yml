@@ -1,0 +1,105 @@
+name: Build unsigned IPA
+
+# Builds Amperfy on a macOS runner and uploads an unsigned .ipa as a workflow
+# artifact. The IPA is meant for a jailbroken device: sign it on the phone with
+# ldid (see Scripts/jailbreak-install.sh) so the CarPlay entitlement survives.
+
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: "Build configuration"
+        required: true
+        default: "Release"
+        type: choice
+        options:
+          - Release
+          - Debug
+  push:
+    tags:
+      - "v*"
+
+jobs:
+  build:
+    name: Build unsigned IPA
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show Xcode version
+        run: xcodebuild -version
+
+      - name: Pick an installed iOS SDK
+        id: sdk
+        run: |
+          SDK_VERSION=$(xcodebuild -showsdks | grep -o 'iphoneos[0-9.]*' | head -1 | sed 's/iphoneos//')
+          echo "Using iOS SDK $SDK_VERSION"
+          echo "version=$SDK_VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve Swift packages
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project Amperfy.xcodeproj \
+            -scheme Amperfy
+
+      - name: Build for device (no code signing)
+        env:
+          CONFIGURATION: ${{ github.event.inputs.configuration || 'Release' }}
+        run: |
+          set -o pipefail
+          # xcbeautify is not guaranteed on the runner: fall back to plain output
+          FORMATTER="cat"
+          if command -v xcbeautify >/dev/null 2>&1; then
+            FORMATTER="xcbeautify"
+          fi
+          xcodebuild build \
+            -project Amperfy.xcodeproj \
+            -scheme Amperfy \
+            -configuration "$CONFIGURATION" \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            -destination 'generic/platform=iOS' \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            ENABLE_BITCODE=NO \
+            | $FORMATTER
+
+      - name: Package into an unsigned IPA
+        run: |
+          set -euo pipefail
+          APP_PATH=$(find build/Build/Products -name "Amperfy.app" -maxdepth 3 -type d | head -1)
+          if [ -z "$APP_PATH" ]; then
+            echo "::error::Amperfy.app not found"
+            find build/Build/Products -maxdepth 3 -type d
+            exit 1
+          fi
+          echo "App bundle: $APP_PATH"
+          rm -rf Payload Amperfy.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          # a jailbroken device signs the binary itself; a stale signature would break it
+          rm -rf Payload/Amperfy.app/_CodeSignature
+          zip -qry Amperfy-unsigned.ipa Payload
+          ls -lh Amperfy-unsigned.ipa
+          unzip -l Amperfy-unsigned.ipa | head -20
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: Amperfy-unsigned-ipa
+          path: Amperfy-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build/Logs
+          if-no-files-found: ignore
+          retention-days: 7

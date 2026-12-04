@@ -65,6 +65,11 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     interfaceController?.carTraitCollection ?? UITraitCollection.maxDisplayScale
   }
 
+  /// Loads and tracks the lyrics of the current song.
+  lazy var lyricsProvider = CarPlayLyricsProvider()
+  /// Lyrics template, created on first use and reused afterwards.
+  var lyricsTemplate: CPListTemplate?
+
   /// CarPlay connected
   nonisolated func templateApplicationScene(
     _ templateApplicationScene: CPTemplateApplicationScene,
@@ -188,6 +193,10 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
       }
 
       CPNowPlayingTemplate.shared.remove(self)
+
+      // drop the lyrics state: the next connection starts fresh
+      lyricsProvider.reset()
+      lyricsTemplate = nil
 
       resetFetchController()
     }

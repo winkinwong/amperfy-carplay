@@ -130,9 +130,7 @@ struct ToastView: View {
       // keeps the size while the toast is not shown, so the host view does not jump
       text.hidden()
       if isShown {
-        text
-          .glassEffect(.regular.tint(color), in: .capsule)
-          .glassEffectTransition(.materialize)
+        styledText
           .contentShape(.capsule)
           .onTapGesture(perform: handleTap)
           .accessibilityElement(children: .combine)
@@ -145,6 +143,20 @@ struct ToastView: View {
     .task {
       guard (try? await Task.sleep(for: Self.displayDuration)) != nil else { return }
       close()
+    }
+  }
+
+  /// `.glassEffect` and `.glassEffectTransition` are iOS 26 only. iOS 17 falls back to a
+  /// system material capsule; the materialize transition is simply skipped there.
+  @ViewBuilder
+  private var styledText: some View {
+    if #available(iOS 26.0, macCatalyst 26.0, *) {
+      text
+        .glassEffect(.regular.tint(color), in: .capsule)
+        .glassEffectTransition(.materialize)
+    } else {
+      text
+        .background(.ultraThinMaterial, in: .capsule)
     }
   }
 

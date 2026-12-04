@@ -207,7 +207,7 @@ class LoginVC: UIViewController {
   }
 
   fileprivate lazy var apiSelectorButton: UIButton = {
-    var config = UIButton.Configuration.glass()
+    let config = GlassCompat.buttonConfiguration(isProminent: false)
     let button = UIButton(configuration: config)
     button.setTitle("API", for: .normal)
     button.preferredBehavioralStyle = .pad
@@ -215,7 +215,7 @@ class LoginVC: UIViewController {
   }()
 
   fileprivate lazy var loginButton: UIButton = {
-    var config = UIButton.Configuration.prominentGlass()
+    var config = GlassCompat.buttonConfiguration(isProminent: true)
     config.image = .login
     config.imagePadding = 20.0
     let button = UIButton(configuration: config)
@@ -235,7 +235,7 @@ class LoginVC: UIViewController {
   }()
 
   fileprivate lazy var advancedButton: UIButton = {
-    var config = UIButton.Configuration.glass()
+    let config = GlassCompat.buttonConfiguration(isProminent: false)
     let button = UIButton(configuration: config)
     button.setTitle("None", for: .normal)
     button.accessibilityLabel = "Advanced network access options"
@@ -279,7 +279,7 @@ class LoginVC: UIViewController {
 
   // Close button shown when presented as a sheet/modal
   fileprivate lazy var closeButton: UIButton = {
-    var config = UIButton.Configuration.prominentGlass()
+    var config = GlassCompat.buttonConfiguration(isProminent: true)
     config.image = .xmark
     config.imagePadding = 20.0
     let button = UIButton(configuration: config)
@@ -467,13 +467,14 @@ class LoginVC: UIViewController {
 
   public lazy var formGlassContainer: UIVisualEffectView = {
     let container = UIVisualEffectView()
-    let glassEffect = UIGlassEffect(style: .regular)
-    glassEffect.isInteractive = false
-    glassEffect.tintColor = appDelegate.storage.settings.accounts.getSetting(nil).read
-      .themePreference.asColor
-      .withAlphaComponent(0.1)
-    container.effect = glassEffect
-    container.cornerConfiguration = .corners(radius: 20)
+    // iOS 26 Liquid Glass, iOS 17 system blur (see GlassCompat)
+    GlassCompat.applyGlass(
+      to: container,
+      tintColor: appDelegate.storage.settings.accounts.getSetting(nil).read
+        .themePreference.asColor
+        .withAlphaComponent(0.1),
+      cornerRadius: 20
+    )
     mainContainerView.translatesAutoresizingMaskIntoConstraints = false
     container.contentView.addSubview(mainContainerView)
 
@@ -746,9 +747,17 @@ class LoginVC: UIViewController {
     )
   }
 
+  /// `updateProperties()` only exists from iOS 26 on. Declaring the override
+  /// unconditionally would not compile for iOS 17, so it is fenced off.
+  @available(iOS 26.0, macCatalyst 26.0, *)
   override func updateProperties() {
     super.updateProperties()
+    refreshLoginInsets()
+  }
 
+  /// The same layout work `updateProperties()` does on iOS 26, run from
+  /// `viewWillLayoutSubviews` so iOS 17 gets it too.
+  private func refreshLoginInsets() {
     var outerInset: CGFloat = 25
     if traitCollection.horizontalSizeClass == .compact {
       outerInset = 20
@@ -763,12 +772,15 @@ class LoginVC: UIViewController {
   }
 
   override func viewWillLayoutSubviews() {
-    let glassEffect = UIGlassEffect(style: .regular)
-    glassEffect.isInteractive = false
-    glassEffect.tintColor = appDelegate.storage.settings.accounts.getSetting(nil).read
-      .themePreference.asColor
-      .withAlphaComponent(0.1)
-    formGlassContainer.effect = glassEffect
+    super.viewWillLayoutSubviews()
+    refreshLoginInsets()
+    GlassCompat.applyGlass(
+      to: formGlassContainer,
+      tintColor: appDelegate.storage.settings.accounts.getSetting(nil).read
+        .themePreference.asColor
+        .withAlphaComponent(0.1),
+      cornerRadius: 20
+    )
 
     if formGlassContainer.frame.width < 600 {
       formLeadingConstraing?.priority = .required

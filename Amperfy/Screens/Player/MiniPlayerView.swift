@@ -283,9 +283,7 @@ class MiniPlayerView: UIView {
     config.image = .repeatMenu.withConfiguration(UIImage.SymbolConfiguration(scale: .medium))
     let button = UIButton(configuration: config)
     button.addTarget(self, action: #selector(Self.repeatButtonPushed), for: .touchUpInside)
-    button
-      .cornerConfiguration =
-      .corners(radius: UICornerRadius(floatLiteral: Self.mediumButtonSize / 2))
+    GlassCompat.applyCorners(to: button, radius: Self.mediumButtonSize / 2)
     return button
   }()
 
@@ -300,9 +298,7 @@ class MiniPlayerView: UIView {
     config.image = .shuffle.withConfiguration(UIImage.SymbolConfiguration(scale: .medium))
     let button = UIButton(configuration: config)
     button.addTarget(self, action: #selector(Self.shuffleButtonPushed), for: .touchUpInside)
-    button
-      .cornerConfiguration =
-      .corners(radius: UICornerRadius(floatLiteral: Self.mediumButtonSize / 2))
+    GlassCompat.applyCorners(to: button, radius: Self.mediumButtonSize / 2)
     return button
   }()
 
@@ -591,18 +587,23 @@ class MiniPlayerView: UIView {
       }
     )
 
-    registerForTraitChanges([UITraitTabAccessoryEnvironment.self]) { (
-      self: Self,
-      previousTraitCollection: UITraitCollection
-    ) in
-      self.refreshForTabAccessoryTraitChange()
-      self.tabAccessoryTraitChangeCB?()
+    // UITraitTabAccessoryEnvironment exists from iOS 26 on: the mini player only lives in
+    // the tab accessory there. On iOS 17 it is a plain subview and the trait never changes.
+    if #available(iOS 26.0, macCatalyst 26.0, *) {
+      registerForTraitChanges([UITraitTabAccessoryEnvironment.self]) { (
+        self: Self,
+        previousTraitCollection: UITraitCollection
+      ) in
+        self.refreshForTabAccessoryTraitChange()
+        self.tabAccessoryTraitChangeCB?()
+      }
     }
   }
 
   public var tabAccessoryTraitChangeCB: VoidFunctionCallback?
 
   private func refreshForTabAccessoryTraitChange() {
+    guard #available(iOS 26.0, macCatalyst 26.0, *) else { return }
     let isInline = traitCollection.tabAccessoryEnvironment == .inline
     playButtonTrailingConstraint?.isActive = false
     if isInline {
@@ -914,9 +915,9 @@ class MiniPlayerView: UIView {
 
   public lazy var glassContainer: UIVisualEffectView = {
     let container = UIVisualEffectView()
-    let glassEffect = UIGlassEffect(style: .regular)
-    glassEffect.isInteractive = false
-    container.effect = glassEffect
+    // iOS 26 uses Liquid Glass, iOS 17 a system blur material (see GlassCompat).
+    // No corner radius here: the mini player is rounded by its host.
+    GlassCompat.applyGlass(to: container)
     container.contentView.addSubview(self)
 
     container.translatesAutoresizingMaskIntoConstraints = false

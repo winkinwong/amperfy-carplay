@@ -75,27 +75,22 @@ extension CarPlaySceneDelegate {
         )
       }
     }
-    buttons.append(
-      CPNowPlayingPlaybackRateButton(handler: { [weak self] button in
-        guard let self = self else { return }
-        let availablePlaybackRates: [CPListItem] = PlaybackRate.allCases
-          .compactMap { playbackRate in
-            let listItem = CPListItem(text: playbackRate.description, detailText: nil)
-            listItem.handler = { [weak self] item, completion in
-              guard let self = self else { completion(); return }
-              appDelegate.player.setPlaybackRate(playbackRate)
-              interfaceController?.popTemplate(animated: true) { _, _ in }
-              completion()
-            }
-            return listItem
+    // Lyrics button: replaces the playback rate button, which CarPlay's button limit
+    // cannot accommodate next to it. The rate is still adjustable in the phone's player.
+    if let currentlyPlaying = appDelegate.player.currentlyPlaying,
+       !currentlyPlaying.isRadio,
+       currentlyPlaying.asSong != nil {
+      buttons.append(
+        CPNowPlayingImageButton(
+          image: UIImage.lyrics.carPlayImage(carTraitCollection: traits),
+          handler: { [weak self] button in
+            guard let self = self else { return }
+            self.refreshLyricsForCurrentSong()
+            self.displayLyrics()
           }
-        let playbackRateTemplate = CPListTemplate(title: "Playback Rate", sections: [
-          CPListSection(items: availablePlaybackRates),
-        ])
-        interfaceController?.pushTemplate(playbackRateTemplate, animated: true, completion: nil)
-
-      })
-    )
+        )
+      )
+    }
     CPNowPlayingTemplate.shared.updateNowPlayingButtons(buttons)
     CPNowPlayingTemplate.shared.isUpNextButtonEnabled = true
     let currentlyPlayingAlbum = (appDelegate.player.currentlyPlaying as? Song)?.album
@@ -225,11 +220,20 @@ extension CarPlaySceneDelegate: MusicPlayable {
   func didStartPlaying() {
     configureNowPlayingTemplate()
     updatePlayerQueueSection()
+    // the song changed: drop the old lyrics and load the new ones
+    lyricsProvider.reset()
+    refreshLyricsForCurrentSong()
   }
 
   func didPause() {}
   func didStopPlaying() {}
   func didElapsedTimeChange() {}
+
+  /// 10 Hz while playing. Only rebuilds the lyrics template when the line changed.
+  func didLyricsTimeChange(time: CMTime) {
+    handleLyricsTimeChange(time: time)
+  }
+
   func didPlaylistChange() {
     updatePlayerQueueSection()
   }

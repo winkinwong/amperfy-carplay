@@ -121,15 +121,21 @@ class QueueVC: UIViewController {
       contextNextQueueSectionHeader = sectionView
     }
 
-    if #available(macCatalyst 27.0, *) {
-      // Empty navigation bar that looks like the section headers: no system edge effect and a
-      // transparent navigation bar. Its background is drawn by a fake navigation bar instead.
-      self.tableView!.topEdgeEffect.isHidden = true
-      navigationItem.configureTransparentAppearance()
-      addFakeNavigationBar()
+    // topEdgeEffect is iOS 26+ / macOS 26+, so the whole styling is skipped on iOS 17
+    if #available(iOS 26.0, macCatalyst 26.0, *) {
+      if #available(iOS 26.0, macCatalyst 27.0, *) {
+        // Empty navigation bar that looks like the section headers: no system edge effect and a
+        // transparent navigation bar. Its background is drawn by a fake navigation bar instead.
+        self.tableView!.topEdgeEffect.isHidden = true
+        navigationItem.configureTransparentAppearance()
+        addFakeNavigationBar()
+      } else {
+        // hard top border -> other glass effect is to big and covers top sidebar elements
+        self.tableView!.topEdgeEffect.style = .hard
+        navigationController?.navigationBar.isTranslucent = false
+      }
     } else {
-      // hard top border -> other glass effect is to big and covers top sidebar elements
-      self.tableView!.topEdgeEffect.style = .hard
+      // iOS 17: no edge effect API, use the opaque navigation bar like before iOS 26
       navigationController?.navigationBar.isTranslucent = false
     }
 
