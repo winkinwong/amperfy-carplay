@@ -261,6 +261,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
       os_log("application launch", log: self.log, type: .info)
     }
 
+    // Diagnostic: runs a set of network checks in the background and writes a report
+    // that can be read over SSH. Disabled by a flag inside NetworkProbe.
+    NetworkProbe.runIfEnabled()
+
     storage.applyMultiAccountSettingsUpdateIfNeeded()
     libraryUpdater.performAccountCleanUpIfNeccessaryInBackground()
 

@@ -142,6 +142,7 @@
 		A1B2C3D4E5F6000000000006 /* CarPlayLyricsProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000005 /* CarPlayLyricsProvider.swift */; };
 		A1B2C3D4E5F6000000000008 /* CarPlayLyricsExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000007 /* CarPlayLyricsExtension.swift */; };
 		A1B2C3D4E5F600000000000A /* CarPlayImageRowCompat.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F6000000000009 /* CarPlayImageRowCompat.swift */; };
+		A1B2C3D4E5F600000000000C /* NetworkProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1B2C3D4E5F600000000000B /* NetworkProbe.swift */; };
 		508AA57D2B6A3E1D00BE8117 /* CarPlayFetchControllerExtension.swift in Sources */ = {isa = PBXBuildFile; fileRef = 508AA57C2B6A3E1D00BE8117 /* CarPlayFetchControllerExtension.swift */; };
 		508EBB282850C8D90053D9F0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 508385EE21C5965E00C4BB32 /* Assets.xcassets */; };
 		508EBB292850C8DF0053D9F0 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 508385EE21C5965E00C4BB32 /* Assets.xcassets */; };
@@ -871,6 +872,7 @@
 		A1B2C3D4E5F6000000000005 /* CarPlayLyricsProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlayLyricsProvider.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000007 /* CarPlayLyricsExtension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlayLyricsExtension.swift; sourceTree = "<group>"; };
 		A1B2C3D4E5F6000000000009 /* CarPlayImageRowCompat.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlayImageRowCompat.swift; sourceTree = "<group>"; };
+		A1B2C3D4E5F600000000000B /* NetworkProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetworkProbe.swift; sourceTree = <group>"; };
 		508AA57C2B6A3E1D00BE8117 /* CarPlayFetchControllerExtension.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlayFetchControllerExtension.swift; sourceTree = "<group>"; };
 		508FDE3521F1E130005A0724 /* NewPlaylistTableHeader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewPlaylistTableHeader.swift; sourceTree = "<group>"; };
 		508FDE3721F1E14F005A0724 /* NewPlaylistTableHeader.xib */ = {isa = PBXFileReference; lastKnownFileType = file.xib; path = NewPlaylistTableHeader.xib; sourceTree = "<group>"; };
@@ -1545,6 +1547,7 @@
 			isa = PBXGroup;
 			children = (
 				508385E721C5965B00C4BB32 /* AppDelegate.swift */,
+				A1B2C3D4E5F600000000000B /* NetworkProbe.swift */,
 				5059A31B28A9ED680068E4D2 /* SceneDelegate.swift */,
 				63DCDB792C674B5D00522F68 /* SettingsSceneDelegate.swift */,
 				637A28B42C79409B0082FACC /* MiniPlayerSceneDelegate.swift */,
@@ -2768,6 +2771,7 @@
 				A1B2C3D4E5F6000000000006 /* CarPlayLyricsProvider.swift in Sources */,
 				A1B2C3D4E5F6000000000008 /* CarPlayLyricsExtension.swift in Sources */,
 				A1B2C3D4E5F600000000000A /* CarPlayImageRowCompat.swift in Sources */,
+				A1B2C3D4E5F600000000000C /* NetworkProbe.swift in Sources */,
 				504B442028D8E7880033982C /* SupportSettingsView.swift in Sources */,
 				500DA64D2F087307005578C7 /* CarPlayLibraryTabExtension.swift in Sources */,
 				63DCDB7A2C674B5D00522F68 /* SettingsSceneDelegate.swift in Sources */,
