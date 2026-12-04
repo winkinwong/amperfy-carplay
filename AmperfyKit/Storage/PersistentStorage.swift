@@ -210,8 +210,20 @@ protocol CoreDataManagable {
 // MARK: - CoreDataPersistentManager
 
 public class CoreDataPersistentManager: CoreDataManagable {
-  nonisolated(unsafe) public static let managedObjectModel: NSManagedObjectModel =
-    .mergedModel(from: [Bundle.main])!
+  nonisolated(unsafe) public static let managedObjectModel: NSManagedObjectModel = {
+    guard let model = NSManagedObjectModel.mergedModel(from: [Bundle.main]) else {
+      // A nil model would otherwise crash with an unhelpful message; log the bundle
+      // details instead so the failure can be diagnosed on device.
+      NSLog(
+        "Amperfy/CoreData: no managed object model found. bundle=%@ path=%@ models=%@",
+        Bundle.main.bundleIdentifier ?? "-",
+        Bundle.main.bundlePath,
+        Bundle.main.paths(forResourcesOfType: "momd", inDirectory: nil).description
+      )
+      fatalError("Amperfy/CoreData: no managed object model found in Bundle.main")
+    }
+    return model
+  }()
 
   lazy var persistentContainer: NSPersistentContainer = {
     /*
@@ -233,6 +245,8 @@ public class CoreDataPersistentManager: CoreDataManagable {
       fatalError("persistentContainer was not set up properly")
     }
 
+    NSLog("Amperfy/CoreData: store URL = %@", storeURL.path)
+
     let migrator = CoreDataMigrator()
     if migrator.requiresMigration(at: storeURL, toVersion: CoreDataMigrationVersion.current) {
       migrator.migrateStore(at: storeURL, toVersion: CoreDataMigrationVersion.current)
@@ -240,9 +254,6 @@ public class CoreDataPersistentManager: CoreDataManagable {
 
     container.loadPersistentStores(completionHandler: { storeDescription, error in
       if let error = error as NSError? {
-        // Replace this implementation with code to handle the error appropriately.
-        // fatalError() causes the application to generate a crash log and terminate. You should not use this function in a shipping application, although it may be useful during development.
-
         /*
          Typical reasons for an error here include:
          * The parent directory does not exist, cannot be created, or disallows writing.
@@ -251,6 +262,16 @@ public class CoreDataPersistentManager: CoreDataManagable {
          * The store could not be migrated to the current model version.
          Check the error message to determine what the actual problem was.
          */
+        // Log everything that helps on device: the path, the domain/code and the full
+        // userInfo. A bare fatalError leaves no trace in the crash report.
+        NSLog(
+          "Amperfy/CoreData: failed to load store. path=%@ domain=%@ code=%ld userInfo=%@ underlying=%@",
+          storeDescription.url?.path ?? "-",
+          error.domain,
+          error.code,
+          error.userInfo.description,
+          (error.userInfo[NSUnderlyingErrorKey] as? NSError)?.description ?? "-"
+        )
         fatalError("Unresolved error \(error), \(error.userInfo)")
       }
     })
