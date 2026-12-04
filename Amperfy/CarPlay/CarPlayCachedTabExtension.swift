@@ -55,13 +55,12 @@ extension CarPlaySceneDelegate {
       let element = createLibraryTypeImageRowElement(type: libDisplayType)
       libDisplayItems.append(element)
     }
-    let libDisplayRow = CarPlayImageRowCompat.makeRow(
+    let libDisplayRow = CarPlayImageRowCompat.makeItems(
       text: nil,
       elements: libDisplayItems,
-      allowsMultipleLines: true
-    )
-    libDisplayRow.handler = { selectedRow, completion in completion() }
-    libDisplayRow.listImageRowHandler = { [weak self] item, index, completion in
+      allowsMultipleLines: true,
+      rowHandler: { _, completion in completion() },
+      elementHandler: { [weak self] index, completion in
       guard let self,
             let selectedTitle = libDisplayItems.object(at: index)?.title,
             let displayType = LibraryDisplayType.createByDisplayName(name: selectedTitle)
@@ -99,9 +98,10 @@ extension CarPlaySceneDelegate {
           .pushTemplate(sectionToDisplay, animated: true)
       }
       completion()
-    }
+      }
+    )
     let libDisplaySection = CPListSection(
-      items: [libDisplayRow],
+      items: libDisplayRow,
       header: "Cached Library",
       sectionIndexTitle: nil
     )
@@ -135,26 +135,26 @@ extension CarPlaySceneDelegate {
     )
     playRandomItems.append(playRandomSongsItem)
 
-    let playRandomRow = CarPlayImageRowCompat.makeRow(
+    let playRandomRow = CarPlayImageRowCompat.makeItems(
       text: nil,
       elements: playRandomItems,
-      allowsMultipleLines: false
-    )
-    playRandomRow.handler = { selectedRow, completion in completion() }
-    playRandomRow.listImageRowHandler = { [weak self] item, index, completion in
-      guard let self else { completion(); return }
-      Task { @MainActor in
-        if playRandomItems.object(at: index)?.title == Self.playRandomAlbumsTitle {
-          triggerPlayRandomAlbums(onlyCached: true)
+      allowsMultipleLines: false,
+      rowHandler: { _, completion in completion() },
+      elementHandler: { [weak self] index, completion in
+        guard let self else { completion(); return }
+        Task { @MainActor in
+          if playRandomItems.object(at: index)?.title == Self.playRandomAlbumsTitle {
+            triggerPlayRandomAlbums(onlyCached: true)
+          }
+          if playRandomItems.object(at: index)?.title == Self.playRandomSongsTitle {
+            triggerPlayRandomSongsItem(onlyCached: true)
+          }
         }
-        if playRandomItems.object(at: index)?.title == Self.playRandomSongsTitle {
-          triggerPlayRandomSongsItem(onlyCached: true)
-        }
+        completion()
       }
-      completion()
-    }
+    )
     let playRandomSection = CPListSection(
-      items: [playRandomRow],
+      items: playRandomRow,
       header: "Play Random Cached",
       sectionIndexTitle: nil
     )

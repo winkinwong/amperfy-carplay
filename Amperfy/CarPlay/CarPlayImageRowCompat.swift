@@ -27,9 +27,9 @@ import UIKit
 /// A single entry of a CarPlay image row, independent of the OS version.
 ///
 /// iOS 26 added `CPListImageRowItemRowElement` and
-/// `CPListImageRowItem(text:elements:allowsMultipleLines:)`, which can show a title
-/// under each image. iOS 17 only has `CPListImageRowItem(text:images:)`, so the title
-/// is kept here and simply not rendered there.
+/// `CPListImageRowItem(text:elements:allowsMultipleLines:)`, which show a title under
+/// each image. On iOS 17 the row is built from plain `CPListItem`s instead, so the
+/// entries appear as a vertical list with the same images and titles.
 struct CarPlayImageRowElement: Equatable {
   let image: UIImage
   let title: String?
@@ -48,15 +48,24 @@ struct CarPlayImageRowElement: Equatable {
 
 // MARK: - CarPlayImageRowCompat
 
+/// Builds CarPlay section items for an image row.
+///
+/// iOS 26 renders the real image grid. iOS 17 has no image row that also carries a
+/// title per image, so the entries become regular list items there.
 @MainActor
 enum CarPlayImageRowCompat {
-  /// Builds an image row for the running OS version.
-  static func makeRow(
+  /// Items for a section.
+  /// - Parameters:
+  ///   - rowHandler: called when the row's own text is tapped (iOS 26 only).
+  ///   - elementHandler: called with the tapped element's index.
+  static func makeItems(
     text: String?,
     elements: [CarPlayImageRowElement],
-    allowsMultipleLines: Bool
+    allowsMultipleLines: Bool,
+    rowHandler: ((CPListTemplateItem, @escaping () -> ()) -> ())? = nil,
+    elementHandler: @escaping (Int, @escaping () -> ()) -> ()
   )
-    -> CPListImageRowItem {
+    -> [CPListTemplateItem] {
     if #available(iOS 26.0, macCatalyst 26.0, *) {
       let rowElements = elements.map {
         CPListImageRowItemRowElement(
@@ -65,29 +74,36 @@ enum CarPlayImageRowCompat {
           subtitle: $0.subtitle
         )
       }
-      return CPListImageRowItem(
+      let row = CPListImageRowItem(
         text: text,
         elements: rowElements,
         allowsMultipleLines: allowsMultipleLines
       )
-    } else {
-      // iOS 17: images only, no per-image titles
-      return CPListImageRowItem(text: text, images: elements.map(\.image))
+      if let rowHandler {
+        row.handler = { item, completion in rowHandler(item, completion) }
+      }
+      row.listImageRowHandler = { _, index, completion in
+        elementHandler(index, completion)
+      }
+      return [row]
+    }
+
+    // iOS 17: one plain list item per element
+    return elements.enumerated().map { index, element in
+      let item = CPListItem(
+        text: element.title ?? text ?? "",
+        detailText: element.subtitle,
+        image: element.image
+      )
+      item.handler = { _, completion in
+        elementHandler(index, completion)
+      }
+      return item
     }
   }
 
-  /// Replaces the images of an existing row in place.
-  static func setElements(_ elements: [CarPlayImageRowElement], on row: CPListImageRowItem) {
-    if #available(iOS 26.0, macCatalyst 26.0, *) {
-      row.elements = elements.map {
-        CPListImageRowItemRowElement(
-          image: $0.image,
-          title: $0.title,
-          subtitle: $0.subtitle
-        )
-      }
-    } else {
-      row.images = elements.map(\.image)
-    }
+  /// Whether `makeItems` returns a single image row (`true`) or a list of plain items.
+  static var usesImageGrid: Bool {
+    if #available(iOS 26.0, macCatalyst 26.0, *) { return true } else { return false }
   }
 }

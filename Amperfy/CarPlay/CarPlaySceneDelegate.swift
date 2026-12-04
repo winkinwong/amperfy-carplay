@@ -249,7 +249,6 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     var detailRow: [CarPlayImageRowElement]
   }
 
-  var homeImageRows: [HomeSection: CPListImageRowItem] = [:]
   /// The elements each home row was built from. Kept separately because
   /// `CPListImageRowItem.elements` is iOS 26 only.
   var homeImageRowElements: [HomeSection: [CarPlayImageRowElement]] = [:]
@@ -485,7 +484,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     else { return }
     guard let templates = interfaceController?.templates else { return }
 
-    // refresh Home image rows
+    // refresh the cached Home artwork, then rebuild the Home tab
     if let container = homeArtworkUpdate[downloadNotification.id] {
       let image = LibraryEntityImage.getImageToDisplayImmediately(
         libraryEntity: container.entity,
@@ -493,11 +492,11 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
         artworkDisplayPreference: getPreference(activeAccountInfo).artworkDisplayPreference,
         useCache: false
       ).carPlayImage(carTraitCollection: traits)
-      // CarPlayImageRowElement is immutable, so the rows are rebuilt from the cache
+      // CarPlayImageRowElement is immutable, so the cache is rebuilt and the tab redrawn
       var imageRowImages = container.homeRow
       imageRowImages.append(contentsOf: container.detailRow)
       for (section, elements) in homeImageRowElements {
-        let updated = elements.map { element -> CarPlayImageRowElement in
+        homeImageRowElements[section] = elements.map { element -> CarPlayImageRowElement in
           guard imageRowImages.contains(where: { $0 == element }) else { return element }
           return CarPlayImageRowElement(
             image: image,
@@ -505,36 +504,9 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
             subtitle: element.subtitle
           )
         }
-        homeImageRowElements[section] = updated
-        if let row = homeImageRows[section] {
-          CarPlayImageRowCompat.setElements(updated, on: row)
-        }
       }
-    }
-
-    // refresh Home Detail rows
-    if templates.count == 2,
-       let tabBarTemplate = templates.first as? CPTabBarTemplate,
-       homeTab == tabBarTemplate.selectedTemplate,
-       let listTemplate = templates.last as? CPListTemplate,
-       listTemplate.sections.count == 1,
-       let detailRow = listTemplate.sections.first?.items.first as? CPListImageRowItem,
-       var container = homeArtworkUpdate[downloadNotification.id] {
-      let image = LibraryEntityImage.getImageToDisplayImmediately(
-        libraryEntity: container.entity,
-        themePreference: getPreference(activeAccountInfo).theme,
-        artworkDisplayPreference: getPreference(activeAccountInfo).artworkDisplayPreference,
-        useCache: false
-      ).carPlayImage(carTraitCollection: traits)
-      let newCreatedRowImages = container.detailRow.map { element in
-        CarPlayImageRowElement(
-          image: image,
-          title: element.title,
-          subtitle: element.subtitle
-        )
-      }
-      CarPlayImageRowCompat.setElements(newCreatedRowImages, on: detailRow)
-      container.detailRow = newCreatedRowImages
+      homeRowData = [:]
+      updateHomeSections()
     }
 
     // refresh List items

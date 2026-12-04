@@ -33,136 +33,148 @@ extension CarPlaySceneDelegate {
       requestedData else {
       return
     }
-    let homeRows = createHomeImageRows()
-    let homeSection = CPListSection(items: homeRows, header: nil, sectionIndexTitle: nil)
+    let homeItems = createHomeSectionItems()
+    let homeSection = CPListSection(items: homeItems, header: nil, sectionIndexTitle: nil)
     homeTab.updateSections([homeSection])
   }
 
-  func createHomeImageRows() -> [CPListImageRowItem] {
+  /// Builds the items of the Home tab for every visible section.
+  ///
+  /// iOS 26 renders each section as an image grid; iOS 17 gets a flat list of items.
+  func createHomeSectionItems() -> [CPListTemplateItem] {
     guard let sharedHome else { return [] }
-    var imageRows = [CPListImageRowItem]()
+    var items = [CPListTemplateItem]()
     for section in sharedHome.orderedVisibleSections {
-      if let row = homeImageRows[section] {
-        let alreadyCreatedData = homeRowData[section]
-        let requestedData = sharedHome.data[section]
-        if alreadyCreatedData !=
-          requestedData {
-          let imageRowElements = createHomeRowImageElements(section: section, isDetail: false)
-          CarPlayImageRowCompat.setElements(imageRowElements, on: row)
+      let elements = createHomeRowImageElements(section: section, isDetail: false)
+      let sectionItems = CarPlayImageRowCompat.makeItems(
+        text: section.title,
+        elements: elements,
+        allowsMultipleLines: false,
+        rowHandler: { [weak self] _, completion in
+          guard let self else { completion(); return }
+          self.pushHomeSectionDetail(section: section)
+          completion()
+        },
+        elementHandler: { [weak self] index, completion in
+          guard let self else { completion(); return }
+          self.handleHomeElementTap(section: section, index: index, completion: completion)
         }
-        imageRows.append(row)
-      } else if let row = createHomeRow(section: section, isDetailTemplate: false) {
-        homeImageRows[section] = row
-        imageRows.append(row)
-      }
+      )
+      items.append(contentsOf: sectionItems)
     }
-    return imageRows
+    return items
   }
 
-  func createHomeRow(section: HomeSection, isDetailTemplate: Bool) -> CPListImageRowItem? {
-    guard let sharedHome else { return nil }
-    let alreadyCreatedData = homeRowData[section]
-    let requestedData = sharedHome.data[section]
-    if !isDetailTemplate,
-       alreadyCreatedData ==
-       requestedData {
-      return homeImageRows[section]
-    }
-
-    let imageRowElements = createHomeRowImageElements(section: section, isDetail: isDetailTemplate)
-    let isRandomSection = section.isRandomSection
-
-    var title: String?
-    if !isDetailTemplate {
-      title = section.title
-    } else if isRandomSection {
-      title = "Refresh"
-    }
-
-    let row = CarPlayImageRowCompat.makeRow(
-      text: title,
-      elements: imageRowElements,
-      allowsMultipleLines: isDetailTemplate
+  /// Opens the "see all" view of a Home section.
+  private func pushHomeSectionDetail(section: HomeSection) {
+    let elements = createHomeRowImageElements(section: section, isDetail: true)
+    let detailItems = CarPlayImageRowCompat.makeItems(
+      text: section.isRandomSection ? "Refresh" : nil,
+      elements: elements,
+      allowsMultipleLines: true,
+      rowHandler: { [weak self] _, completion in
+        guard let self else { completion(); return }
+        guard section.isRandomSection else { completion(); return }
+        Task { @MainActor in
+          await self.refreshHomeRandomSection(section: section)
+          let refreshed = self.createHomeRowImageElements(section: section, isDetail: true)
+          let refreshedItems = CarPlayImageRowCompat.makeItems(
+            text: "Refresh",
+            elements: refreshed,
+            allowsMultipleLines: true,
+            elementHandler: { [weak self] index, completion in
+              guard let self else { completion(); return }
+              self.handleHomeElementTap(
+                section: section,
+                index: index,
+                completion: completion
+              )
+            }
+          )
+          if let template = self.interfaceController?.topTemplate as? CPListTemplate {
+            template.updateSections([
+              CPListSection(items: refreshedItems, header: nil, sectionIndexTitle: nil),
+            ])
+          }
+          completion()
+        }
+      },
+      elementHandler: { [weak self] index, completion in
+        guard let self else { completion(); return }
+        self.handleHomeElementTap(section: section, index: index, completion: completion)
+      }
     )
-    // handler CB is called when user pressed the section title
-    row.handler = { [weak self] selectedRow, completion in
-      guard let self else { completion(); return }
-      if !isDetailTemplate {
-        Task { @MainActor in
-          let detailSectionRow = createHomeRow(section: section, isDetailTemplate: true)
-          let detailListTemplate = CPListTemplate(title: section.title, sections: [
-            CPListSection(items: detailSectionRow != nil ? [detailSectionRow!] : []),
-          ])
-          let _ = try? await interfaceController?
-            .pushTemplate(detailListTemplate, animated: true)
-          completion()
-        }
-      } else if isRandomSection {
-        Task { @MainActor in
-          switch section {
-          case .randomAlbums:
-            await sharedHome.updateRandomAlbums(isOfflineMode: isOfflineMode)
-          case .randomArtists:
-            await sharedHome.updateRandomArtists(isOfflineMode: isOfflineMode)
-          case .randomGenres:
-            await sharedHome.updateRandomGenres()
-          case .randomSongs:
-            await sharedHome.updateRandomSongs(isOfflineMode: isOfflineMode)
-          case .lastTimePlayedPlaylists, .newestAlbums, .newestPodcastEpisodes, .podcasts, .radios,
-               .recentlyPlayedAlbums:
-            // do nothing
-            break
-          }
-          if section.isRandomSection {
-            CarPlayImageRowCompat.setElements(createHomeRowImageElements(section: section, isDetail: true), on: row)
-          }
-          completion()
-        }
-      } else {
-        completion()
-      }
+    let detailListTemplate = CPListTemplate(
+      title: section.title,
+      sections: [CPListSection(items: detailItems, header: nil, sectionIndexTitle: nil)]
+    )
+    Task { @MainActor in
+      let _ = try? await interfaceController?.pushTemplate(detailListTemplate, animated: true)
     }
-    // listImageRowHandler CB is called when user pressed on a image inside the row
-    row.listImageRowHandler = { [weak self] item, index, completion in
-      guard let self,
-            let selectedPlayable = sharedHome.data[section]?[index].playableContainable
-      else { completion(); return }
-      Task { @MainActor in
-        if !isOfflineMode {
-          do {
-            try await selectedPlayable.fetch(
-              storage: self.appDelegate.storage,
-              librarySyncer: self.appDelegate.getMeta(activeAccountInfo).librarySyncer,
-              playableDownloadManager: self.appDelegate.getMeta(activeAccountInfo)
-                .playableDownloadManager
-            )
-          } catch {
-            // ignore online fetch in CarPlay
-          }
-        }
-        if let album = selectedPlayable as? Album {
-          let albumTemplate = createAlbumSongListTemplate(for: album, onlyCached: isOfflineMode)
-          let _ = try? await interfaceController?.pushTemplate(albumTemplate, animated: true)
-          completion()
-        } else if let playlist = selectedPlayable as? Playlist {
-          let playlistDetailTemplate = CPListTemplate(title: playlist.name, sections: [
-            CPListSection(items: [CPListTemplateItem]()),
-          ])
-          playlistDetailSection = playlistDetailTemplate
-          createPlaylistDetailFetchController(playlist: playlist)
-          interfaceController?.pushTemplate(playlistDetailTemplate, animated: true, completion: nil)
-          completion()
-        } else {
-          self.appDelegate.player.play(context: PlayContext(containable: selectedPlayable))
-          displayNowPlaying {
-            completion()
-          }
-        }
-      }
-    }
-    return row
   }
 
+  private func refreshHomeRandomSection(section: HomeSection) async {
+    guard let sharedHome else { return }
+    switch section {
+    case .randomAlbums:
+      await sharedHome.updateRandomAlbums(isOfflineMode: isOfflineMode)
+    case .randomArtists:
+      await sharedHome.updateRandomArtists(isOfflineMode: isOfflineMode)
+    case .randomGenres:
+      await sharedHome.updateRandomGenres()
+    case .randomSongs:
+      await sharedHome.updateRandomSongs(isOfflineMode: isOfflineMode)
+    case .lastTimePlayedPlaylists, .newestAlbums, .newestPodcastEpisodes, .podcasts, .radios,
+         .recentlyPlayedAlbums:
+      // do nothing
+      break
+    }
+  }
+
+  /// Handles a tap on a single artwork of a Home section.
+  private func handleHomeElementTap(
+    section: HomeSection,
+    index: Int,
+    completion: @escaping () -> ()
+  ) {
+    guard let selectedPlayable = sharedHome?.data[section]?.object(at: index)?.playableContainable
+    else { completion(); return }
+    Task { @MainActor in
+      if !isOfflineMode {
+        do {
+          try await selectedPlayable.fetch(
+            storage: self.appDelegate.storage,
+            librarySyncer: self.appDelegate.getMeta(activeAccountInfo).librarySyncer,
+            playableDownloadManager: self.appDelegate.getMeta(activeAccountInfo)
+              .playableDownloadManager
+          )
+        } catch {
+          // ignore online fetch in CarPlay
+        }
+      }
+      if let album = selectedPlayable as? Album {
+        let albumTemplate = createAlbumSongListTemplate(for: album, onlyCached: isOfflineMode)
+        let _ = try? await interfaceController?.pushTemplate(albumTemplate, animated: true)
+        completion()
+      } else if let playlist = selectedPlayable as? Playlist {
+        let playlistDetailTemplate = CPListTemplate(title: playlist.name, sections: [
+          CPListSection(items: [CPListTemplateItem]()),
+        ])
+        playlistDetailSection = playlistDetailTemplate
+        createPlaylistDetailFetchController(playlist: playlist)
+        interfaceController?.pushTemplate(playlistDetailTemplate, animated: true, completion: nil)
+        completion()
+      } else {
+        self.appDelegate.player.play(context: PlayContext(containable: selectedPlayable))
+        displayNowPlaying {
+          completion()
+        }
+      }
+    }
+  }
+
+  /// The elements of a Home section, cached so the artwork download completion can
+  /// refresh them in place.
   func createHomeRowImageElements(
     section: HomeSection,
     isDetail: Bool
@@ -236,7 +248,6 @@ extension CarPlaySceneDelegate {
       imageRowElements.append(element)
     }
     if !isDetail {
-      // cache what the row was built from; CPListImageRowItem.elements is iOS 26 only
       homeImageRowElements[section] = imageRowElements
     }
     return imageRowElements

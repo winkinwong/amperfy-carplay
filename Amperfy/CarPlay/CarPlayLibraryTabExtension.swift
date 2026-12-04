@@ -21,7 +21,24 @@
 
 import AmperfyKit
 import CarPlay
+import CoreData
 import Foundation
+
+extension LibraryDisplayType {
+  fileprivate var isVisibleInCarPlay: Bool {
+    switch self {
+    case .albums, .artists, .favoriteAlbums, .favoriteArtists, .favoriteSongs, .genres,
+         .newestAlbums,
+         .podcasts,
+         .radios, .recentAlbums:
+      return true
+    case .directories, .downloads, .songs:
+      return false
+    case .playlists:
+      return false // playlists have their own tab
+    }
+  }
+}
 
 extension CarPlaySceneDelegate {
   static let switchAccountTitle = "Switch Account"
@@ -56,60 +73,60 @@ extension CarPlaySceneDelegate {
   }
 
   func createLibraryNavigationTypeSection() -> CPListSection {
-    var libDisplayItems = [CarPlayImageRowElement]()
+    var libDisplayElements = [CarPlayImageRowElement]()
     for libDisplayType in appDelegate.storage.settings.accounts.getSetting(activeAccountInfo).read
       .libraryDisplaySettings.inUse {
       guard libDisplayType.isVisibleInCarPlay else { continue }
       let element = createLibraryTypeImageRowElement(type: libDisplayType)
-      libDisplayItems.append(element)
+      libDisplayElements.append(element)
     }
-    let libDisplayRow = CarPlayImageRowCompat.makeRow(
+    let libDisplayItems = CarPlayImageRowCompat.makeItems(
       text: nil,
-      elements: libDisplayItems,
-      allowsMultipleLines: true
+      elements: libDisplayElements,
+      allowsMultipleLines: true,
+      rowHandler: { _, completion in completion() },
+      elementHandler: { [weak self] index, completion in
+        guard let self,
+              let selectedTitle = libDisplayElements.object(at: index)?.title,
+              let displayType = LibraryDisplayType.createByDisplayName(name: selectedTitle)
+        else { completion(); return }
+
+        var sectionToDisplay: CPListTemplate?
+        switch displayType {
+        case .genres:
+          sectionToDisplay = genresSection
+        case .artists:
+          sectionToDisplay = artistsSection
+        case .albums:
+          sectionToDisplay = albumsSection
+        case .podcasts:
+          sectionToDisplay = podcastSection
+        case .favoriteSongs:
+          sectionToDisplay = songsFavoriteSection
+        case .favoriteAlbums:
+          sectionToDisplay = albumsFavoriteSection
+        case .favoriteArtists:
+          sectionToDisplay = artistsFavoriteSection
+        case .newestAlbums:
+          sectionToDisplay = albumsNewestSection
+        case .recentAlbums:
+          sectionToDisplay = albumsRecentSection
+        case .radios:
+          sectionToDisplay = radioSection
+        case .directories, .downloads, .playlists, .songs:
+          break // do nothing
+        }
+        guard let sectionToDisplay else { completion(); return }
+
+        Task { @MainActor in
+          let _ = try? await interfaceController?
+            .pushTemplate(sectionToDisplay, animated: true)
+        }
+        completion()
+      }
     )
-    libDisplayRow.handler = { selectedRow, completion in completion() }
-    libDisplayRow.listImageRowHandler = { [weak self] item, index, completion in
-      guard let self,
-            let selectedTitle = libDisplayItems.object(at: index)?.title,
-            let displayType = LibraryDisplayType.createByDisplayName(name: selectedTitle)
-      else { completion(); return }
-
-      var sectionToDisplay: CPListTemplate?
-      switch displayType {
-      case .genres:
-        sectionToDisplay = genresSection
-      case .artists:
-        sectionToDisplay = artistsSection
-      case .albums:
-        sectionToDisplay = albumsSection
-      case .podcasts:
-        sectionToDisplay = podcastSection
-      case .favoriteSongs:
-        sectionToDisplay = songsFavoriteSection
-      case .favoriteAlbums:
-        sectionToDisplay = albumsFavoriteSection
-      case .favoriteArtists:
-        sectionToDisplay = artistsFavoriteSection
-      case .newestAlbums:
-        sectionToDisplay = albumsNewestSection
-      case .recentAlbums:
-        sectionToDisplay = albumsRecentSection
-      case .radios:
-        sectionToDisplay = radioSection
-      case .directories, .downloads, .playlists, .songs:
-        break // do nothing
-      }
-      guard let sectionToDisplay else { completion(); return }
-
-      Task { @MainActor in
-        let _ = try? await interfaceController?
-          .pushTemplate(sectionToDisplay, animated: true)
-      }
-      completion()
-    }
     let libDisplaySection = CPListSection(
-      items: [libDisplayRow],
+      items: libDisplayItems,
       header: "Library",
       sectionIndexTitle: nil
     )
@@ -117,7 +134,7 @@ extension CarPlaySceneDelegate {
   }
 
   func createPlayRandomSection() -> CPListSection {
-    var playRandomItems = [CarPlayImageRowElement]()
+    var playRandomElements = [CarPlayImageRowElement]()
     let playRandomAlbumsItem = CarPlayImageRowElement(
       image: UIImage.createArtwork(
         with: UIImage.album,
@@ -129,7 +146,7 @@ extension CarPlaySceneDelegate {
       title: Self.playRandomAlbumsTitle,
       subtitle: nil
     )
-    playRandomItems.append(playRandomAlbumsItem)
+    playRandomElements.append(playRandomAlbumsItem)
     let playRandomSongsItem = CarPlayImageRowElement(
       image: UIImage.createArtwork(
         with: UIImage.musicalNotes,
@@ -141,29 +158,29 @@ extension CarPlaySceneDelegate {
       title: Self.playRandomSongsTitle,
       subtitle: nil
     )
-    playRandomItems.append(playRandomSongsItem)
+    playRandomElements.append(playRandomSongsItem)
 
-    let playRandomRow = CarPlayImageRowCompat.makeRow(
+    let playRandomItems = CarPlayImageRowCompat.makeItems(
       text: nil,
-      elements: playRandomItems,
-      allowsMultipleLines: false
-    )
-    playRandomRow.handler = { selectedRow, completion in completion() }
-    playRandomRow.listImageRowHandler = { [weak self] item, index, completion in
-      guard let self else { completion(); return }
+      elements: playRandomElements,
+      allowsMultipleLines: false,
+      rowHandler: { _, completion in completion() },
+      elementHandler: { [weak self] index, completion in
+        guard let self else { completion(); return }
 
-      Task { @MainActor in
-        if playRandomItems.object(at: index)?.title == Self.playRandomAlbumsTitle {
-          triggerPlayRandomAlbums(onlyCached: false)
+        Task { @MainActor in
+          if playRandomElements.object(at: index)?.title == Self.playRandomAlbumsTitle {
+            triggerPlayRandomAlbums(onlyCached: false)
+          }
+          if playRandomElements.object(at: index)?.title == Self.playRandomSongsTitle {
+            triggerPlayRandomSongsItem(onlyCached: false)
+          }
         }
-        if playRandomItems.object(at: index)?.title == Self.playRandomSongsTitle {
-          triggerPlayRandomSongsItem(onlyCached: false)
-        }
+        completion()
       }
-      completion()
-    }
+    )
     let playRandomSection = CPListSection(
-      items: [playRandomRow],
+      items: playRandomItems,
       header: "Play Random",
       sectionIndexTitle: nil
     )
@@ -171,7 +188,7 @@ extension CarPlaySceneDelegate {
   }
 
   func createQuickActionsSection() -> CPListSection? {
-    var quickActionItems = [CarPlayImageRowElement]()
+    var quickActionElements = [CarPlayImageRowElement]()
     if appDelegate.player.musicItemCount > 0 {
       let item = CarPlayImageRowElement(
         image: UIImage.createArtwork(
@@ -184,7 +201,7 @@ extension CarPlaySceneDelegate {
         title: Self.continuePlaybackMusicTitle,
         subtitle: nil
       )
-      quickActionItems.append(item)
+      quickActionElements.append(item)
     }
     if appDelegate.player.podcastItemCount > 0 {
       let item = CarPlayImageRowElement(
@@ -198,7 +215,7 @@ extension CarPlaySceneDelegate {
         title: Self.continuePlaybackPodcastTitle,
         subtitle: nil
       )
-      quickActionItems.append(item)
+      quickActionElements.append(item)
     }
     if appDelegate.storage.settings.accounts.allAccounts.count > 1 {
       let switchAccountItem = CarPlayImageRowElement(
@@ -212,44 +229,44 @@ extension CarPlaySceneDelegate {
         title: Self.switchAccountTitle,
         subtitle: nil
       )
-      quickActionItems.append(switchAccountItem)
+      quickActionElements.append(switchAccountItem)
     }
 
-    guard !quickActionItems.isEmpty else { return nil }
+    guard !quickActionElements.isEmpty else { return nil }
 
-    let quickActionsRow = CarPlayImageRowCompat.makeRow(
+    let quickActionItems = CarPlayImageRowCompat.makeItems(
       text: nil,
-      elements: quickActionItems,
-      allowsMultipleLines: false
-    )
-    quickActionsRow.handler = { selectedRow, completion in completion() }
-    quickActionsRow.listImageRowHandler = { [weak self] item, index, completion in
-      guard let self else { completion(); return }
-      let selectedTitle = quickActionItems.object(at: index)?.title
+      elements: quickActionElements,
+      allowsMultipleLines: false,
+      rowHandler: { _, completion in completion() },
+      elementHandler: { [weak self] index, completion in
+        guard let self else { completion(); return }
+        let selectedTitle = quickActionElements.object(at: index)?.title
 
-      Task { @MainActor in
-        if selectedTitle == Self.switchAccountTitle {
-          let _ = try? await interfaceController?
-            .pushTemplate(accountSection, animated: true)
-        }
-        if selectedTitle == Self.continuePlaybackMusicTitle ||
-          selectedTitle == Self.continuePlaybackPodcastTitle {
-          if selectedTitle == Self.continuePlaybackMusicTitle,
-             appDelegate.player.playerMode != .music {
-            appDelegate.player.setPlayerMode(.music)
-          } else if selectedTitle == Self.continuePlaybackPodcastTitle,
-                    appDelegate.player.playerMode != .podcast {
-            appDelegate.player.setPlayerMode(.podcast)
+        Task { @MainActor in
+          if selectedTitle == Self.switchAccountTitle {
+            let _ = try? await interfaceController?
+              .pushTemplate(accountSection, animated: true)
           }
-          appDelegate.player.play()
-          displayNowPlaying {}
+          if selectedTitle == Self.continuePlaybackMusicTitle ||
+            selectedTitle == Self.continuePlaybackPodcastTitle {
+            if selectedTitle == Self.continuePlaybackMusicTitle,
+               appDelegate.player.playerMode != .music {
+              appDelegate.player.setPlayerMode(.music)
+            } else if selectedTitle == Self.continuePlaybackPodcastTitle,
+                      appDelegate.player.playerMode != .podcast {
+              appDelegate.player.setPlayerMode(.podcast)
+            }
+            appDelegate.player.play()
+            displayNowPlaying {}
+          }
         }
-      }
 
-      completion()
-    }
+        completion()
+      }
+    )
     let quickActionsSection = CPListSection(
-      items: [quickActionsRow],
+      items: quickActionItems,
       header: "Quick Actions",
       sectionIndexTitle: nil
     )
