@@ -22,9 +22,10 @@ on:
 jobs:
   build:
     name: Build unsigned IPA
-    # macos-15 ships Xcode 26.x images; the default toolchain is 16.4 and has no
-    # iOS 26 SDK, so the Xcode version is selected explicitly below.
-    runs-on: macos-15
+    # macos-26 ships Xcode 26 by default, so the iOS 26 SDK (required by the Liquid
+    # Glass APIs) is present without switching toolchains. The selection step below
+    # still runs as a guard and reports what it found.
+    runs-on: macos-26
     timeout-minutes: 90
 
     steps:
@@ -38,25 +39,31 @@ jobs:
           echo "All installed Xcode versions:"
           ls -d /Applications/Xcode*.app || true
 
-          # Prefer the newest Xcode 26.x, since UIGlassEffect / UITabAccessory and the
-          # other Liquid Glass symbols only exist in the iOS 26 SDK.
-          CANDIDATES=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V || true)
-          if [ -z "$CANDIDATES" ]; then
-            echo "::error::No Xcode 26 found on this runner. The iOS 26 SDK is required."
-            exit 1
-          fi
-          SELECTED=$(echo "$CANDIDATES" | tail -1)
-          echo "Selecting $SELECTED"
-          sudo xcode-select -s "$SELECTED"
-          xcodebuild -version
+          # macos-26 defaults to Xcode 26 already; on other images the newest 26.x
+          # has to be selected, because UIGlassEffect / UITabAccessory and the other
+          # Liquid Glass symbols only exist in the iOS 26 SDK.
+          SDK_MAJOR=$(xcodebuild -showsdks | grep -o 'iphoneos[0-9]*' | head -1 | sed 's/iphoneos//' || echo 0)
+          echo "Current iOS SDK major: ${SDK_MAJOR:-0}"
 
-          SDK_MAJOR=$(xcodebuild -showsdks | grep -o 'iphoneos[0-9]*' | head -1 | sed 's/iphoneos//')
-          echo "iOS SDK major: $SDK_MAJOR"
           if [ "${SDK_MAJOR:-0}" -lt 26 ]; then
-            echo "::error::iOS SDK $SDK_MAJOR found, but iOS 26 is required to compile the Liquid Glass APIs."
+            CANDIDATES=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V || true)
+            if [ -z "$CANDIDATES" ]; then
+              echo "::error::No Xcode with the iOS 26 SDK found on this runner."
+              exit 1
+            fi
+            SELECTED=$(echo "$CANDIDATES" | tail -1)
+            echo "Selecting $SELECTED"
+            sudo xcode-select -s "$SELECTED"
+            SDK_MAJOR=$(xcodebuild -showsdks | grep -o 'iphoneos[0-9]*' | head -1 | sed 's/iphoneos//' || echo 0)
+            echo "iOS SDK major after switch: ${SDK_MAJOR:-0}"
+          fi
+
+          xcodebuild -version
+          if [ "${SDK_MAJOR:-0}" -lt 26 ]; then
+            echo "::error::iOS SDK $SDK_MAJOR found, but iOS 26 is required."
             exit 1
           fi
-          echo "selected=$SELECTED" >> "$GITHUB_OUTPUT"
+          echo "sdk_major=$SDK_MAJOR" >> "$GITHUB_OUTPUT"
 
       - name: Neutralize the SwiftFormat build phase
         # The project runs ./BuildTools/applyFormat.sh on every build, which would
