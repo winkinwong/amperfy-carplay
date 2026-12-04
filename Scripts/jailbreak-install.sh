@@ -2,22 +2,40 @@
 #
 # Installs an unsigned Amperfy.ipa on a jailbroken iOS device.
 #
-# Run this ON THE DEVICE over SSH (or copy it over and run it there). It unpacks the
-# IPA, re-signs the binary with ldid so the CarPlay entitlement is preserved, installs
-# it into /Applications and refreshes the icon cache.
+# Run this ON THE DEVICE over SSH (or copy it over and run it there).
 #
-# Requirements on the device: ldid, unzip, and a jailbreak that allows writing to
-# /Applications (rootless jailbreaks use /var/jb/Applications instead).
+# Why the entitlements below matter
+# ---------------------------------
+# A plain ldid signature with only the CarPlay/Siri keys makes the app start and
+# then die in Core Data with
+#
+#   NSCocoaErrorDomain 513  "No permissions to create file; code = 1"
+#
+# even though the container directory is writable by the mobile user. The app is
+# sandboxed but its container was never granted access, so `loadPersistentStores`
+# cannot create Amperfy.sqlite.
+#
+# `com.apple.private.security.no-container` lifts that restriction (the same key
+# NewTerm and other jailbreak apps use). `platform-application` and
+# `com.apple.private.skip-library-validation` are required to load the embedded
+# Swift package frameworks.
+#
+# Side effect of `no-container`: the Core Data store is no longer placed inside
+# the app's sandbox container but in the shared
+# /var/mobile/Library/Application Support directory. That is fine for a personal
+# jailbreak build; the file names are Amperfy-specific, so nothing collides.
 #
 # Usage:
-#   scp Amperfy-unsigned.ipa root@<device-ip>:/var/mobile/Amperfy.ipa
-#   ssh root@<device-ip> 'sh /var/mobile/jailbreak-install.sh /var/mobile/Amperfy.ipa'
+#   scp Amperfy-unsigned.ipa root@<device-ip>:/var/mobile/IPAs/Amperfy.ipa
+#   scp Scripts/jailbreak-install.sh root@<device-ip>:/var/mobile/
+#   ssh root@<device-ip> 'sh /var/mobile/jailbreak-install.sh /var/mobile/IPAs/Amperfy.ipa'
 #
 set -eu
 
-IPA_PATH="${1:-/var/mobile/Amperfy.ipa}"
+IPA_PATH="${1:-/var/mobile/IPAs/Amperfy-unsigned.ipa}"
 APP_NAME="Amperfy"
 BUNDLE_ID="de.familie-zimba.amperfy-music"
+TEAM_ID="U3R6D65S8W"
 WORK_DIR="/var/mobile/amperfy-install"
 ENTITLEMENTS="$WORK_DIR/Amperfy.entitlements"
 
@@ -28,7 +46,7 @@ else
   INSTALL_DIR="/Applications"
 fi
 
-echo "==> IPA:       $IPA_PATH"
+echo "==> IPA:        $IPA_PATH"
 echo "==> Install to: $INSTALL_DIR"
 
 if [ ! -f "$IPA_PATH" ]; then
@@ -54,35 +72,38 @@ if [ ! -d "$APP_PATH" ]; then
   exit 1
 fi
 
-# The CarPlay entitlement must be present, otherwise the app will not show up in the car.
-# Copy the entitlements shipped in the repository if the archive carries them, else
-# write the minimum set Amperfy needs.
 echo "==> Preparing entitlements"
-cat > "$ENTITLEMENTS" <<'EOF'
+cat > "$ENTITLEMENTS" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>platform-application</key>
+	<true/>
+	<key>com.apple.private.skip-library-validation</key>
+	<true/>
+	<key>com.apple.private.security.no-container</key>
+	<true/>
+	<key>get-task-allow</key>
+	<true/>
 	<key>com.apple.developer.carplay-audio</key>
 	<true/>
 	<key>com.apple.developer.siri</key>
 	<true/>
 	<key>application-identifier</key>
-	<string>de.familie-zimba.amperfy-music</string>
+	<string>$TEAM_ID.$BUNDLE_ID</string>
 	<key>com.apple.developer.team-identifier</key>
-	<string>U3R6D65S8W</string>
-	<key>get-task-allow</key>
-	<true/>
+	<string>$TEAM_ID</string>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>de.familie-zimba.amperfy-music</string>
+		<string>$TEAM_ID.$BUNDLE_ID</string>
 	</array>
 </dict>
 </plist>
 EOF
 
 echo "==> Signing with ldid"
-# Nested bundles (frameworks, app extensions) must be signed as well
+# Nested frameworks must be signed too, otherwise dyld refuses to load them
 find "$APP_PATH" -name "*.framework" -type d | while read -r fw; do
   fw_name=$(basename "$fw" .framework)
   if [ -f "$fw/$fw_name" ]; then
@@ -90,12 +111,18 @@ find "$APP_PATH" -name "*.framework" -type d | while read -r fw; do
     ldid -S "$fw/$fw_name"
   fi
 done
+# App extensions
 find "$APP_PATH" -name "*.appex" -type d | while read -r ext; do
   ext_name=$(basename "$ext" .appex)
   if [ -f "$ext/$ext_name" ]; then
     echo "    extension: $ext_name"
     ldid -S"$ENTITLEMENTS" "$ext/$ext_name"
   fi
+done
+# Debug dylibs from a Debug build
+find "$APP_PATH" -maxdepth 1 -name "*.debug.dylib" | while read -r dylib; do
+  echo "    dylib: $(basename "$dylib")"
+  ldid -S "$dylib"
 done
 ldid -S"$ENTITLEMENTS" "$APP_PATH/$APP_NAME"
 

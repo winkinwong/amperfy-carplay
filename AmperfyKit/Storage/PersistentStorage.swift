@@ -262,8 +262,11 @@ public class CoreDataPersistentManager: CoreDataManagable {
          * The store could not be migrated to the current model version.
          Check the error message to determine what the actual problem was.
          */
-        // NSLog does not survive into the crash report, so the details are also
-        // written to a file next to the store. That file is readable over SSH.
+        // NSLog does not survive into the crash report on all devices (it does not on
+        // iOS 17 jailbreak builds), so the details are also written to a file next to
+        // the store. That file is readable over SSH, which is how the
+        // "NSCocoaErrorDomain 513 - no permissions to create file" failure that broke
+        // every launch was diagnosed.
         let underlying = error.userInfo[NSUnderlyingErrorKey] as? NSError
         let details = """
         Amperfy/CoreData: failed to load store
