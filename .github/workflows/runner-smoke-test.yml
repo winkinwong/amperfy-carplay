@@ -1,0 +1,29 @@
+name: Runner smoke test
+
+# Diagnostic only: verifies that this repository can start a hosted runner at all
+# and reports which Xcode versions are present on the macOS image.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  linux:
+    name: Linux runner reachable
+    runs-on: ubuntu-latest
+    steps:
+      - name: Echo
+        run: |
+          echo "linux runner is alive"
+          uname -a
+
+  macos:
+    name: macOS runner and Xcode versions
+    runs-on: macos-15
+    steps:
+      - name: Report Xcode
+        run: |
+          echo "macos runner is alive"
+          sw_vers
+          ls -d /Applications/Xcode*.app || true
+          xcodebuild -version || true
+          xcodebuild -showsdks | grep -i iphoneos || true
