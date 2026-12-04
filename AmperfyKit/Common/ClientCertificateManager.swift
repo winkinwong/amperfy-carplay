@@ -159,22 +159,169 @@ public final class ClientCertificateManager: @unchecked Sendable {
     )
   }
 
-  /// `SecCertificateCopyNotValidAfterDate` is iOS 18+, so the validity period is read
-  /// from the DER encoded certificate instead. Returns `nil` when it cannot be parsed.
+  /// `SecCertificateCopyNotValidAfterDate` is iOS 18+, and the macOS-only
+  /// `SecCertificateCopyValues` cannot be used either. On iOS 17 the validity period is
+  /// therefore read straight from the DER encoded certificate.
   private static func expirationDate(of cert: SecCertificate) -> Date? {
     if #available(iOS 18.0, macCatalyst 18.0, *) {
       return SecCertificateCopyNotValidAfterDate(cert) as Date?
     }
-    guard let values = SecCertificateCopyValues(
-      cert,
-      [kSecOIDX509V1ValidityNotAfter] as CFArray,
-      nil
-    ) as? [String: Any],
-      let notAfter = values[kSecOIDX509V1ValidityNotAfter as String] as? [String: Any],
-      let interval = notAfter[kSecPropertyKeyValue as String] as? TimeInterval
+    let der = SecCertificateCopyData(cert) as Data
+    return notAfterDate(fromDER: [UInt8](der))
+  }
+
+  // MARK: - Minimal DER reader
+
+  /// One DER element: its tag, the range of its value and the index just behind it.
+  private struct DERElement {
+    let tag: UInt8
+    let valueRange: Range<Int>
+  }
+
+  private static func readDERElement(_ bytes: [UInt8], _ index: inout Int) -> DERElement? {
+    guard index < bytes.count else { return nil }
+    let tag = bytes[index]
+    var p = index + 1
+    guard p < bytes.count else { return nil }
+
+    var length = 0
+    let first = bytes[p]
+    p += 1
+    if first & 0x80 == 0 {
+      length = Int(first)
+    } else {
+      // long form: the low 7 bits are the number of following length bytes
+      let byteCount = Int(first & 0x7F)
+      guard byteCount > 0, byteCount <= 4, p + byteCount <= bytes.count else { return nil }
+      for _ in 0 ..< byteCount {
+        length = (length << 8) | Int(bytes[p])
+        p += 1
+      }
+    }
+    guard length >= 0, p + length <= bytes.count else { return nil }
+    index = p + length
+    return DERElement(tag: tag, valueRange: p ..< (p + length))
+  }
+
+  private static let derSequenceTag: UInt8 = 0x30
+  private static let derIntegerTag: UInt8 = 0x02
+  private static let derUTCTimeTag: UInt8 = 0x17
+  private static let derGeneralizedTimeTag: UInt8 = 0x18
+  /// Context specific [0], used for the optional version field of a certificate
+  private static let derVersionTag: UInt8 = 0xA0
+
+  /// Walks `Certificate -> tbsCertificate -> validity` and parses `notAfter`.
+  private static func notAfterDate(fromDER bytes: [UInt8]) -> Date? {
+    var outerIndex = 0
+    // Certificate SEQUENCE
+    guard let certificate = readDERElement(bytes, &outerIndex),
+          certificate.tag == derSequenceTag
     else { return nil }
-    // the value is the number of seconds since the reference date (2001-01-01)
-    return Date(timeIntervalSinceReferenceDate: interval)
+
+    var tbsIndex = certificate.valueRange.lowerBound
+    // tbsCertificate SEQUENCE
+    guard let tbs = readDERElement(bytes, &tbsIndex),
+          tbs.tag == derSequenceTag
+    else { return nil }
+
+    var p = tbs.valueRange.lowerBound
+    // optional version [0] EXPLICIT
+    var probe = p
+    if let first = readDERElement(bytes, &probe), first.tag == derVersionTag {
+      p = probe
+    }
+    // serialNumber
+    guard let serial = readDERElement(bytes, &p), serial.tag == derIntegerTag else { return nil }
+    // signature AlgorithmIdentifier
+    guard let signature = readDERElement(bytes, &p), signature.tag == derSequenceTag else {
+      return nil
+    }
+    // issuer Name
+    guard let issuer = readDERElement(bytes, &p), issuer.tag == derSequenceTag else { return nil }
+    // validity SEQUENCE
+    guard let validity = readDERElement(bytes, &p), validity.tag == derSequenceTag else {
+      return nil
+    }
+
+    var v = validity.valueRange.lowerBound
+    // notBefore
+    guard readDERElement(bytes, &v) != nil else { return nil }
+    // notAfter
+    guard let notAfter = readDERElement(bytes, &v) else { return nil }
+
+    let text = String(decoding: bytes[notAfter.valueRange], as: UTF8.self)
+    switch notAfter.tag {
+    case derUTCTimeTag: return parseUTCTime(text)
+    case derGeneralizedTimeTag: return parseGeneralizedTime(text)
+    default: return nil
+    }
+  }
+
+  /// `YYMMDDHHMMSSZ`; years 50-99 belong to the 20th century.
+  private static func parseUTCTime(_ text: String) -> Date? {
+    let digits = Array(text.prefix(12))
+    guard digits.count == 12,
+          let year = int(from: digits, 0 ..< 2),
+          let month = int(from: digits, 2 ..< 4),
+          let day = int(from: digits, 4 ..< 6),
+          let hour = int(from: digits, 6 ..< 8),
+          let minute = int(from: digits, 8 ..< 10),
+          let second = int(from: digits, 10 ..< 12)
+    else { return nil }
+    return makeDate(
+      year: year >= 50 ? 1900 + year : 2000 + year,
+      month: month,
+      day: day,
+      hour: hour,
+      minute: minute,
+      second: second
+    )
+  }
+
+  /// `YYYYMMDDHHMMSSZ`
+  private static func parseGeneralizedTime(_ text: String) -> Date? {
+    let digits = Array(text.prefix(14))
+    guard digits.count == 14,
+          let year = int(from: digits, 0 ..< 4),
+          let month = int(from: digits, 4 ..< 6),
+          let day = int(from: digits, 6 ..< 8),
+          let hour = int(from: digits, 8 ..< 10),
+          let minute = int(from: digits, 10 ..< 12),
+          let second = int(from: digits, 12 ..< 14)
+    else { return nil }
+    return makeDate(
+      year: year,
+      month: month,
+      day: day,
+      hour: hour,
+      minute: minute,
+      second: second
+    )
+  }
+
+  private static func int(from digits: [Character], _ range: Range<Int>) -> Int? {
+    Int(String(digits[range]))
+  }
+
+  private static func makeDate(
+    year: Int,
+    month: Int,
+    day: Int,
+    hour: Int,
+    minute: Int,
+    second: Int
+  )
+    -> Date? {
+    var components = DateComponents()
+    components.year = year
+    components.month = month
+    components.day = day
+    components.hour = hour
+    components.minute = minute
+    components.second = second
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .current
+    return calendar.date(from: components)
   }
 
   /// Moves the certificate to another tag, e.g. from the login tag to the account after login.
