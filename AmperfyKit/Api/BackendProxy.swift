@@ -353,6 +353,15 @@ public final class BackendProxy: Sendable {
           if (error as? URLError)?.code == .clientCertificateRequired {
             continuation.resume(throwing: AuthenticationError.clientCertificateRequired)
           } else {
+            // The localized description alone ("The Internet connection appears to be
+            // offline") does not reveal which underlying failure it was, and NSLog does
+            // not reach the crash report on a jailbreak device. Write the exact
+            // URLError next to the app data so it can be read over SSH.
+            BackendProxy.writeReachabilityDiagnostic(
+              url: activeBackendServerUrl,
+              error: error,
+              response: response
+            )
             continuation
               .resume(
                 throwing: AuthenticationError
@@ -378,6 +387,43 @@ public final class BackendProxy: Sendable {
       session.finishTasksAndInvalidate()
     }
     os_log("Server url is reachable.", log: self.log, type: .info)
+  }
+
+  /// Writes the details of a failed reachability probe to a file, because the
+  /// localized error alone is ambiguous and NSLog does not reach the crash report
+  /// on a jailbreak device. The file is readable over SSH.
+  nonisolated private static func writeReachabilityDiagnostic(
+    url: URL,
+    error: Error,
+    response: URLResponse?
+  ) {
+    let urlError = error as? URLError
+    let details = """
+    Amperfy/Reachability: server not reachable
+      url            = \(url.absoluteString)
+      host           = \(url.host ?? "-")
+      port           = \(url.port.map(String.init) ?? "-")
+      scheme         = \(url.scheme ?? "-")
+      errorDomain    = \((error as NSError).domain)
+      errorCode      = \((error as NSError).code)
+      localized      = \(error.localizedDescription)
+      urlErrorCode   = \(urlError.map { String(describing: $0.code) } ?? "-")
+      urlErrorRaw    = \(urlError?.errorCode ?? -1)
+      failingURL     = \(urlError?.failingURL?.absoluteString ?? "-")
+      underlying     = \((error as NSError).userInfo[NSUnderlyingErrorKey] ?? "-")
+      httpResponse   = \((response as? HTTPURLResponse).map { String($0.statusCode) } ?? "-")
+      fullUserInfo   = \((error as NSError).userInfo)
+    """
+    NSLog("%@", details)
+    let candidates = [
+      URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("amperfy-network-error.log"),
+      URL(fileURLWithPath: "/var/mobile/Library/Logs/amperfy-network-error.log"),
+    ]
+    for candidate in candidates {
+      if (try? details.write(to: candidate, atomically: true, encoding: .utf8)) != nil {
+        return
+      }
+    }
   }
 }
 
