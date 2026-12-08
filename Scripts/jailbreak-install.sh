@@ -25,6 +25,20 @@
 # /var/mobile/Library/Application Support directory. That is fine for a personal
 # jailbreak build; the file names are Amperfy-specific, so nothing collides.
 #
+# Why the signature identifier matters (the real networking fix)
+# -------------------------------------------------------------
+# ldid uses the executable file name as the signature identifier unless told
+# otherwise, so the app ended up signed as "Amperfy" while its bundle identifier
+# is "de.familie-zimba.amperfy-music". iOS matches the per-app network policy by
+# bundle identifier, so the mismatch made every request fail with
+#
+#   URLError -1009  "The Internet connection appears to be offline"
+#   _NSURLErrorNWPathKey = unsatisfied (Denied over Wi-Fi interface)
+#
+# even though curl on the same device reached the same server fine. Signing with
+# `ldid -I"$BUNDLE_ID"` fixes it; after that iOS asks for local network access on
+# first launch and the app works once it is allowed.
+#
 # Usage:
 #   scp Amperfy-unsigned.ipa root@<device-ip>:/var/mobile/IPAs/Amperfy.ipa
 #   scp Scripts/jailbreak-install.sh root@<device-ip>:/var/mobile/
@@ -103,12 +117,29 @@ cat > "$ENTITLEMENTS" <<EOF
 EOF
 
 echo "==> Signing with ldid"
+
+# The -I flag is essential: without it ldid uses the executable file name as the
+# signature identifier ("Amperfy"), but iOS matches per-app network policies by
+# bundle identifier. The mismatch makes every request fail with URLError -1009
+# ("The Internet connection appears to be offline") while curl on the same device
+# reaches the server fine. Signing with -I$BUNDLE_ID fixes that.
+sign() {
+  target="$1"
+  identifier="$2"
+  entitlements="$3"
+  if [ -n "$entitlements" ]; then
+    ldid -I"$identifier" -S"$entitlements" "$target"
+  else
+    ldid -I"$identifier" -S "$target"
+  fi
+}
+
 # Nested frameworks must be signed too, otherwise dyld refuses to load them
 find "$APP_PATH" -name "*.framework" -type d | while read -r fw; do
   fw_name=$(basename "$fw" .framework)
   if [ -f "$fw/$fw_name" ]; then
     echo "    framework: $fw_name"
-    ldid -S "$fw/$fw_name"
+    sign "$fw/$fw_name" "$fw_name" ""
   fi
 done
 # App extensions
@@ -116,15 +147,17 @@ find "$APP_PATH" -name "*.appex" -type d | while read -r ext; do
   ext_name=$(basename "$ext" .appex)
   if [ -f "$ext/$ext_name" ]; then
     echo "    extension: $ext_name"
-    ldid -S"$ENTITLEMENTS" "$ext/$ext_name"
+    sign "$ext/$ext_name" "$ext_name" "$ENTITLEMENTS"
   fi
 done
 # Debug dylibs from a Debug build
 find "$APP_PATH" -maxdepth 1 -name "*.debug.dylib" | while read -r dylib; do
   echo "    dylib: $(basename "$dylib")"
-  ldid -S "$dylib"
+  sign "$dylib" "$(basename "$dylib")" ""
 done
-ldid -S"$ENTITLEMENTS" "$APP_PATH/$APP_NAME"
+sign "$APP_PATH/$APP_NAME" "$BUNDLE_ID" "$ENTITLEMENTS"
+
+echo "    main identifier: $(ldid -h "$APP_PATH/$APP_NAME" 2>/dev/null | grep -o 'Identifier=[^ ]*')"
 
 echo "==> Stopping running instance (if any)"
 killall "$APP_NAME" 2>/dev/null || true
