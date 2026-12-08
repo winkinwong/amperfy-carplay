@@ -558,9 +558,10 @@ enum NetworkProbe {
     Task { @MainActor in
       await probePathMonitor()
       await probeDNS()
-      await probeDataTask(urlString: "http://ocr.wanshengcloud.com:8000")
+      // the real server the user logs into (Navidrome under /navidrome)
+      await probeDataTask(urlString: "http://ocr.wanshengcloud.com:8000/navidrome/rest/ping?u=x&p=x&v=1.16.1&c=amperfy&f=json")
       await probeDataTask(urlString: "https://www.apple.com/library/test/success.html")
-      await probeDownloadTask(urlString: "http://ocr.wanshengcloud.com:8000")
+      await probeDownloadTask(urlString: "http://ocr.wanshengcloud.com:8000/navidrome/")
       await probeRawTCP(host: "119.23.57.212", port: 8000)
       await probeRawTCP(host: "ocr.wanshengcloud.com", port: 8000)
       flush()
@@ -575,15 +576,23 @@ enum NetworkProbe {
 
   private static func flush() {
     let text = report.joined(separator: "\n") + "\n"
+    // With no-container the app is not bound to a sandbox, so the usual temporary
+    // directory is not necessarily writable. Every candidate that exists is tried.
     let candidates: [URL] = [
+      URL(fileURLWithPath: "/var/mobile/Library/Logs/\(reportName)"),
+      URL(fileURLWithPath: "/var/mobile/\(reportName)"),
+      URL(fileURLWithPath: "/tmp/\(reportName)"),
       URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent(reportName),
       FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
         .appendingPathComponent(reportName),
-      URL(fileURLWithPath: "/var/mobile/Library/Logs/\(reportName)"),
+      URL(fileURLWithPath: "/var/jb/Applications/\(reportName)"),
     ].compactMap { $0 }
     for url in candidates {
-      if (try? text.write(to: url, atomically: true, encoding: .utf8)) != nil {
+      do {
+        try text.write(to: url, atomically: true, encoding: .utf8)
         return
+      } catch {
+        continue
       }
     }
   }
