@@ -21,6 +21,7 @@
 
 import CoreData
 import Foundation
+import Metal
 import os.log
 import UIKit
 
@@ -380,7 +381,12 @@ extension UIImage {
     guard let filter = CIFilter(name: "CIColorInvert") else { return UIImage() }
     filter.setDefaults()
     filter.setValue(ciImage, forKey: kCIInputImageKey)
-    let context = CIContext(options: nil)
+    // A plain CIContext(options: nil) builds an OpenGL ES context, which crashes with
+    // SIGSEGV inside CI::GLContext::GLContext on iOS 17 here. Creating the context from
+    // a Metal device avoids that path; when no Metal device exists the caller gets an
+    // empty image instead of a crash.
+    guard let metalDevice = MTLCreateSystemDefaultDevice() else { return UIImage() }
+    let context = CIContext(mtlDevice: metalDevice)
     guard let outputImage = filter.outputImage else { return UIImage() }
     guard let outputImageCopy = context.createCGImage(outputImage, from: outputImage.extent)
     else { return UIImage() }

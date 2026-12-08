@@ -20,7 +20,6 @@
 //
 
 import AmperfyKit
-import DominantColors
 import UIKit
 
 extension PopupPlayerVC {
@@ -139,7 +138,7 @@ extension PopupPlayerVC {
     }
     guard let artwork = artwork else { return }
     backgroundImage.image = artwork
-    artworkGradientColors = (try? artwork.dominantColors(max: 2)) ?? [
+    artworkGradientColors = artwork.dominantColorsWithoutCoreImage(max: 2) ?? [
       themePreference.asColor,
       UIColor.systemBackground,
     ]
@@ -182,5 +181,77 @@ extension PopupPlayerVC {
 
   func adjustLayoutMargins() {
     view.layoutMargins = UIEdgeInsets(top: 0.0, left: 0.0, bottom: 0.0, right: 0.0)
+  }
+}
+
+// MARK: - Dominant colours without Core Image
+
+extension UIImage {
+  /// Returns the most frequent colours of the image, sampled from a downscaled
+  /// bitmap.
+  ///
+  /// `DominantColors.dominantColors(max:)` goes through `CIContext()`, which builds a
+  /// GL context by default. That call crashes with SIGSEGV inside
+  /// `CI::GLContext::GLContext` on this iOS 17 device, so the player died as soon as
+  /// the popup was opened. Reading the pixels directly avoids Core Image entirely.
+  func dominantColorsWithoutCoreImage(max: Int) -> [UIColor]? {
+    guard max > 0, size.width > 0, size.height > 0 else { return nil }
+
+    // sample a small bitmap: enough for the dominant colours, cheap to build
+    let sampleSize = 32
+    var pixels = [UInt8](repeating: 0, count: sampleSize * sampleSize * 4)
+    guard let context = CGContext(
+      data: &pixels,
+      width: sampleSize,
+      height: sampleSize,
+      bitsPerComponent: 8,
+      bytesPerRow: sampleSize * 4,
+      space: CGColorSpaceCreateDeviceRGB(),
+      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ), let cgImage = cgImage else { return nil }
+
+    context.interpolationQuality = .low
+    context.draw(cgImage, in: CGRect(x: 0, y: 0, width: sampleSize, height: sampleSize))
+
+    // bucket the colours so near-identical shades count as one
+    var buckets: [Int: (count: Int, r: Int, g: Int, b: Int)] = [:]
+    let step = 4 * 4 // 4 bytes per pixel, sample every 4th pixel
+    var index = 0
+    while index + 3 < pixels.count {
+      let r = Int(pixels[index])
+      let g = Int(pixels[index + 1])
+      let b = Int(pixels[index + 2])
+      index += step
+      // skip transparent and near-black/near-white pixels, they dominate photos
+      let brightness = (r * 299 + g * 587 + b * 114) / 1000
+      if brightness < 24 || brightness > 232 { continue }
+      let key = (r / 32) << 10 | (g / 32) << 5 | (b / 32)
+      if var existing = buckets[key] {
+        existing.count += 1
+        existing.r += r
+        existing.g += g
+        existing.b += b
+        buckets[key] = existing
+      } else {
+        buckets[key] = (1, r, g, b)
+      }
+    }
+
+    let sorted = buckets.values.sorted { $0.count > $1.count }
+    guard !sorted.isEmpty else { return nil }
+
+    let colors = sorted.prefix(max).map { bucket -> UIColor in
+      UIColor(
+        red: CGFloat(bucket.r / bucket.count) / 255.0,
+        green: CGFloat(bucket.g / bucket.count) / 255.0,
+        blue: CGFloat(bucket.b / bucket.count) / 255.0,
+        alpha: 1.0
+      )
+    }
+    // a gradient needs at least two stops
+    if colors.count == 1, let only = colors.first {
+      return [only, .systemBackground]
+    }
+    return colors
   }
 }
