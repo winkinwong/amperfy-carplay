@@ -24,6 +24,7 @@ import BackgroundTasks
 import Intents
 import MediaPlayer
 import Network
+import os
 import os.log
 @preconcurrency import UIKit
 
@@ -596,10 +597,15 @@ enum NetworkProbe {
     let monitor = NWPathMonitor()
     let queue = DispatchQueue(label: "amperfy.probe.path")
     let result: String = await withCheckedContinuation { continuation in
-      var resumed = false
+      // the path handler runs on `queue`, so the guard flag has to be synchronised
+      let hasResumed = OSAllocatedUnfairLock(initialState: false)
       monitor.pathUpdateHandler = { path in
-        guard !resumed else { return }
-        resumed = true
+        let alreadyResumed = hasResumed.withLock { resumed -> Bool in
+          if resumed { return true }
+          resumed = true
+          return false
+        }
+        guard !alreadyResumed else { return }
         var lines: [String] = []
         lines.append("status: \(path.status == .satisfied ? "satisfied" : path.status == .unsatisfied ? "UNSATISFIED" : "requiresConnection")")
         lines.append("isExpensive: \(path.isExpensive)")
@@ -716,10 +722,15 @@ enum NetworkProbe {
       using: .tcp
     )
     let outcome: String = await withCheckedContinuation { continuation in
-      var resumed = false
-      let finish: (String) -> () = { text in
-        guard !resumed else { return }
-        resumed = true
+      // the handlers below run on different queues, so the flag is synchronised
+      let hasResumed = OSAllocatedUnfairLock(initialState: false)
+      let finish: @Sendable (String) -> () = { text in
+        let alreadyResumed = hasResumed.withLock { resumed -> Bool in
+          if resumed { return true }
+          resumed = true
+          return false
+        }
+        guard !alreadyResumed else { return }
         continuation.resume(returning: text)
       }
       connection.stateUpdateHandler = { state in
