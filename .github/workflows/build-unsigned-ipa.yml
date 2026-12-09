@@ -22,10 +22,10 @@ on:
 jobs:
   build:
     name: Build unsigned IPA
-    # macos-26 ships Xcode 26 by default, so the iOS 26 SDK (required by the Liquid
-    # Glass APIs) is present without switching toolchains. The selection step below
-    # still runs as a guard and reports what it found.
-    runs-on: macos-26
+    # macos-26 runs dry for long stretches and queued jobs get cancelled after 15
+    # minutes, so the older image is tried first; the selection step below switches to
+    # whichever Xcode_26*.app the image provides and fails fast if there is none.
+    runs-on: macos-15
     timeout-minutes: 90
 
     steps:
