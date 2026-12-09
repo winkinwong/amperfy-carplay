@@ -123,7 +123,8 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
       accountNotificationHandler?
         .registerCallbackForActiveAccountChange { [weak self] accountInfo in
           guard let self else { return }
-          CarPlayDiag.log("account callback: fired, account=\(accountInfo?.user ?? "nil")")
+          CarPlayDiag
+            .log("account callback: fired, account=\(accountInfo?.userHash ?? "nil")")
           resetFetchController()
           activeAccountInfo = accountInfo
           guard let accountInfo else {
