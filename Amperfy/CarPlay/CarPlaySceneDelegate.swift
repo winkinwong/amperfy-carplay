@@ -75,8 +75,11 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     _ templateApplicationScene: CPTemplateApplicationScene,
     didConnect interfaceController: CPInterfaceController
   ) {
+    // logged synchronously: proves the CarPlay scene was created at all
+    CarPlayDiag.log("didConnect: nonisolated entry reached")
     Task { @MainActor [self] in
       os_log("CarPlay: didConnect", log: self.log, type: .info)
+      CarPlayDiag.log("didConnect: entered")
       appDelegate.notificationHandler.register(
         self,
         selector: #selector(refreshSort),
@@ -114,11 +117,13 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
       CPNowPlayingTemplate.shared.add(self)
       self.interfaceController = interfaceController
       self.interfaceController?.delegate = self
+      CarPlayDiag.log("didConnect: interfaceController assigned, delegate set")
       configureNowPlayingTemplate()
 
       accountNotificationHandler?
         .registerCallbackForActiveAccountChange { [weak self] accountInfo in
           guard let self else { return }
+          CarPlayDiag.log("account callback: fired, account=\(accountInfo?.user ?? "nil")")
           resetFetchController()
           activeAccountInfo = accountInfo
           guard let accountInfo else {
@@ -127,6 +132,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
               log: self.log,
               type: .info
             )
+            CarPlayDiag.log("account callback: no active account -> disconnectedTemplate")
             activeAccount = nil
             self.interfaceController?.setRootTemplate(
               disconnectedTemplate,
@@ -136,6 +142,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
             return
           }
           activeAccount = appDelegate.storage.main.library.getAccount(info: accountInfo)
+          CarPlayDiag.log("account callback: activeAccount resolved=\(activeAccount != nil)")
           sharedHome = HomeManager(
             account: activeAccount,
             storage: appDelegate.storage,
@@ -146,11 +153,16 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
             guard let self else { return }
             updateHomeSections()
           }
+          CarPlayDiag
+            .log(
+              "account callback: maximumTabCount=\(CPTabBarTemplate.maximumTabCount) barTabs=\(rootBarTemplate.templates.count) homeSections=\(homeTab.sections.count) librarySections=\(libraryTab.sections.count)"
+            )
           self.interfaceController?.setRootTemplate(
             rootBarTemplate,
             animated: false,
             completion: nil
           )
+          CarPlayDiag.log("account callback: setRootTemplate(rootBarTemplate) returned")
           Task { @MainActor in
             self.refreshOfflineMode()
           }
@@ -168,6 +180,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     _ templateApplicationScene: CPTemplateApplicationScene,
     didDisconnectInterfaceController interfaceController: CPInterfaceController
   ) {
+    CarPlayDiag.log("didDisconnect: nonisolated entry reached")
     Task { @MainActor [self] in
       os_log("CarPlay: didDisconnect", log: self.log, type: .info)
       guard activeAccountInfo != nil, activeAccount != nil else {
@@ -1357,6 +1370,31 @@ extension CarPlaySceneDelegate: CPInterfaceControllerDelegate {
         podcastDetailFetchController = nil
         podcastDetailSection = nil
       }
+    }
+  }
+}
+
+// MARK: - CarPlay diagnostics
+
+/// Appends a line to a file that can be read over SSH.
+///
+/// CarPlay shows a blank screen on this device and neither a crash report nor
+/// `launchd.log` carries anything from the app, because `os_log` output is not readable
+/// here. The lifecycle is therefore recorded to a file so the point where it stops can
+/// be identified.
+enum CarPlayDiag {
+  private static let path = "/var/mobile/Library/Logs/amperfy-carplay.log"
+
+  static func log(_ message: String) {
+    let line = "\(Date()) \(message)\n"
+    guard let data = line.data(using: .utf8) else { return }
+    let url = URL(fileURLWithPath: path)
+    if let handle = try? FileHandle(forWritingTo: url) {
+      handle.seekToEndOfFile()
+      handle.write(data)
+      try? handle.close()
+    } else {
+      try? data.write(to: url)
     }
   }
 }

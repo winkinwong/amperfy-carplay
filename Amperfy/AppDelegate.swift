@@ -478,6 +478,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     options: UIScene.ConnectionOptions
   )
     -> UISceneConfiguration {
+    CarPlayDiag.log("configurationForConnecting: role=\(connectingSceneSession.role.rawValue)")
     guard connectingSceneSession.role != .carTemplateApplication else {
       let config = UISceneConfiguration(
         name: "CarPlay Configuration",
