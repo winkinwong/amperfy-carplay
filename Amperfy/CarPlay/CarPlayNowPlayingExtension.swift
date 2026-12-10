@@ -21,6 +21,7 @@
 
 import AmperfyKit
 import CarPlay
+import CoreMedia
 import Foundation
 
 extension CarPlaySceneDelegate {
