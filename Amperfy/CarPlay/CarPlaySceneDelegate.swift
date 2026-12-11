@@ -80,6 +80,22 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
     Task { @MainActor [self] in
       os_log("CarPlay: didConnect", log: self.log, type: .info)
       CarPlayDiag.log("didConnect: entered")
+
+      // Diagnostic: show a trivial list first. If this renders on the car display the
+      // scene and the interface controller are fine and the problem is in the tab bar
+      // template that replaces it; if nothing renders, the scene itself is not visible.
+      if CarPlayDiag.showsProbeTemplate {
+        let probe = CPListTemplate(
+          title: "Probe",
+          sections: [CPListSection(items: [
+            CPListItem(text: "Probe A", detailText: "if this is visible, templates render"),
+            CPListItem(text: "Probe B", detailText: nil),
+          ])]
+        )
+        interfaceController.setRootTemplate(probe, animated: false, completion: nil)
+        CarPlayDiag
+          .log("probe: setRootTemplate(CPListTemplate) done, templates=\(interfaceController.templates.count)")
+      }
       appDelegate.notificationHandler.register(
         self,
         selector: #selector(refreshSort),
@@ -156,14 +172,17 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
           }
           CarPlayDiag
             .log(
-              "account callback: maximumTabCount=\(CPTabBarTemplate.maximumTabCount) barTabs=\(rootBarTemplate.templates.count) homeSections=\(homeTab.sections.count) librarySections=\(libraryTab.sections.count)"
+              "account callback: maximumTabCount=\(CPTabBarTemplate.maximumTabCount) barTabs=\(rootBarTemplate.templates.count) homeSections=\(homeTab.sections.count) homeItems=\(homeTab.sections.reduce(0) { $0 + $1.items.count }) librarySections=\(libraryTab.sections.count) libraryItems=\(libraryTab.sections.reduce(0) { $0 + $1.items.count }) homeTabImage=\(homeTab.tabImage != nil) libraryTabImage=\(libraryTab.tabImage != nil)"
             )
           self.interfaceController?.setRootTemplate(
             rootBarTemplate,
             animated: false,
             completion: nil
           )
-          CarPlayDiag.log("account callback: setRootTemplate(rootBarTemplate) returned")
+          CarPlayDiag
+            .log(
+              "account callback: setRootTemplate returned, templates=\(self.interfaceController?.templates.count ?? -1) rootIsTabBar=\(self.interfaceController?.rootTemplate is CPTabBarTemplate)"
+            )
           Task { @MainActor in
             self.refreshOfflineMode()
           }
@@ -1385,6 +1404,10 @@ extension CarPlaySceneDelegate: CPInterfaceControllerDelegate {
 /// be identified.
 enum CarPlayDiag {
   private static let path = "/var/mobile/Library/Logs/amperfy-carplay.log"
+
+  /// Shows a plain list before the tab bar template, to tell a missing scene apart from
+  /// a tab bar template that fails to render.
+  static let showsProbeTemplate = true
 
   static func log(_ message: String) {
     let line = "\(Date()) \(message)\n"
