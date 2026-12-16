@@ -92,9 +92,19 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
             CPListItem(text: "Probe B", detailText: nil),
           ])]
         )
-        interfaceController.setRootTemplate(probe, animated: false, completion: nil)
+        interfaceController.setRootTemplate(probe, animated: false) { success, error in
+          CarPlayDiag
+            .log(
+              "probe: completion success=\(success) error=\(error?.localizedDescription ?? "-") templates=\(interfaceController.templates.count)"
+            )
+        }
+        CarPlayDiag.log("probe: setRootTemplate called")
+        // keep the probe on screen long enough to be seen
+        try? await Task.sleep(nanoseconds: 5_000_000_000)
         CarPlayDiag
-          .log("probe: setRootTemplate(CPListTemplate) done, templates=\(interfaceController.templates.count)")
+          .log(
+            "probe: after 5s templates=\(interfaceController.templates.count) rootIsProbe=\(interfaceController.rootTemplate is CPListTemplate) sceneState=\(templateApplicationScene.activationState.rawValue)"
+          )
       }
       appDelegate.notificationHandler.register(
         self,
@@ -176,12 +186,16 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
             )
           self.interfaceController?.setRootTemplate(
             rootBarTemplate,
-            animated: false,
-            completion: nil
-          )
+            animated: false
+          ) { success, error in
+            CarPlayDiag
+              .log(
+                "root: completion success=\(success) error=\(error?.localizedDescription ?? "-") templates=\(self.interfaceController?.templates.count ?? -1)"
+              )
+          }
           CarPlayDiag
             .log(
-              "account callback: setRootTemplate returned, templates=\(self.interfaceController?.templates.count ?? -1) rootIsTabBar=\(self.interfaceController?.rootTemplate is CPTabBarTemplate)"
+              "account callback: setRootTemplate called, templates=\(self.interfaceController?.templates.count ?? -1) rootIsTabBar=\(self.interfaceController?.rootTemplate is CPTabBarTemplate)"
             )
           Task { @MainActor in
             self.refreshOfflineMode()
