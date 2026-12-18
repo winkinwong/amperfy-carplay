@@ -238,6 +238,8 @@ public protocol PlayerFacade {
   func skipForward(interval: Double)
   func skipBackward(interval: Double)
   func seek(toSecond: Double)
+  /// Mirrors a lyric line into the system Now Playing metadata (nil = song info).
+  func setNowPlayingLyricLine(_ line: String?)
 
   var audioAnalyzer: AudioAnalyzer { get }
 
@@ -540,6 +542,7 @@ class PlayerFacadeImpl: PlayerFacade {
   }
 
   func seek(toSecond: Double) {
+    RemoteCommandDiag.log("facade seek toSecond=\(toSecond) hasCurrent=\(currentlyPlaying != nil)")
     userStatistics.usedAction(.playerSeek)
     guard let currentlyPlaying = currentlyPlaying else { return }
     switch currentlyPlaying.derivedType {
@@ -548,6 +551,12 @@ class PlayerFacadeImpl: PlayerFacade {
     case .radio:
       break // do nothing
     }
+  }
+
+  func setNowPlayingLyricLine(_ line: String?) {
+    guard musicPlayer.nowPlayingLyricLine != line else { return }
+    musicPlayer.nowPlayingLyricLine = line
+    musicPlayer.notifyNowPlayingInfoChanged()
   }
 
   func insertContextQueue(playables: [AbstractPlayable]) {

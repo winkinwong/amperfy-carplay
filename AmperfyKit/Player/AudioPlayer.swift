@@ -69,6 +69,10 @@ public class AudioPlayer: NSObject, BackendAudioPlayerNotifiable {
   public private(set) var currentRadioNowPlaying: RadioNowPlayingInfo?
   private var lastRadioStreamTitle: String?
 
+  /// Current lyric line of the playing song, mirrored into the system Now Playing
+  /// metadata so CarPlay's Now Playing screen shows it as its title line.
+  public var nowPlayingLyricLine: String?
+
   init(
     coreData: PlayerStatusPersistent,
     queueHandler: PlayQueueHandler,

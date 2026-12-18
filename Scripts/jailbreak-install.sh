@@ -39,6 +39,24 @@
 # `ldid -I"$BUNDLE_ID"` fixes it; after that iOS asks for local network access on
 # first launch and the app works once it is allowed.
 #
+# Why the Team identifier matters (the CarPlay blank screen fix)
+# -------------------------------------------------------------
+# CarPlay renders the app through the CarPlayTemplateUIHost system process. It silently
+# refuses templates whose app has no team-scoped code signing identity, so the CarPlay
+# screen stays black with no crash, no `launchd.log` denial, `templates` stays empty and
+# the `setRootTemplate` completion block never runs.
+#
+# The app needs all three keys below, with the SAME team prefix as `application-identifier`:
+#
+#   application-identifier              <TEAM>.de.familie-zimba.amperfy-music
+#   com.apple.developer.team-identifier <TEAM>
+#   keychain-access-groups              [ <TEAM>.de.familie-zimba.amperfy-music ]
+#
+# Reproduced with a minimal two-item CPListTemplate app: the same binary only renders
+# when those keys are present (and matches, i.e. `application-identifier` is Team scoped).
+# An `application-identifier` without the "<TEAM>." prefix leaves `com.apple.developer.
+# team-identifier` unset and CarPlay silently drops the template.
+#
 # Usage:
 #   scp Amperfy-unsigned.ipa root@<device-ip>:/var/mobile/IPAs/Amperfy.ipa
 #   scp Scripts/jailbreak-install.sh root@<device-ip>:/var/mobile/
@@ -96,7 +114,29 @@ cat > "$ENTITLEMENTS" <<EOF
 	<true/>
 	<key>com.apple.private.skip-library-validation</key>
 	<true/>
+	<key>com.apple.private.security.sandbox</key>
+	<false/>
+	<key>com.apple.private.security.no-sandbox</key>
+	<true/>
+	<key>com.apple.private.security.container</key>
+	<false/>
 	<key>com.apple.private.security.no-container</key>
+	<true/>
+	<key>com.apple.private.security.container-required</key>
+	<false/>
+	<key>com.apple.private.network.socket-delegate</key>
+	<true/>
+	<key>com.apple.security.network.client</key>
+	<true/>
+	<key>com.apple.developer.networking.multipath</key>
+	<true/>
+	<key>com.apple.private.security.storage.AppDataContainers</key>
+	<true/>
+	<key>com.apple.private.MobileContainerManager.allowed</key>
+	<true/>
+	<key>com.apple.private.coreservices.canmaplsdatabase</key>
+	<true/>
+	<key>dynamic-codesigning</key>
 	<true/>
 	<key>get-task-allow</key>
 	<true/>
@@ -104,6 +144,12 @@ cat > "$ENTITLEMENTS" <<EOF
 	<true/>
 	<key>com.apple.developer.siri</key>
 	<true/>
+	<key>com.apple.security.exception.files.absolute-path.read-write</key>
+	<array>
+		<string>/</string>
+		<string>/var/</string>
+		<string>/private/var/</string>
+	</array>
 	<key>application-identifier</key>
 	<string>$TEAM_ID.$BUNDLE_ID</string>
 	<key>com.apple.developer.team-identifier</key>

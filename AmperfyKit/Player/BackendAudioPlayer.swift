@@ -382,6 +382,10 @@ class BackendAudioPlayer: NSObject {
   }
 
   func seek(toSecond: Double) {
+    RemoteCommandDiag
+      .log(
+        "backend seek toSecond=\(toSecond) restart=\(isSeekByStreamRestartNeeded) state=\(String(describing: player?.getState())) url=\(currentPlayUrl)"
+      )
     // before the stream has started, the seek is applied in didStartPlaying
     if isSeekByStreamRestartNeeded, currentPlayUrl != "" || shouldPlayAfterStreamRestart != nil {
       restartStream(atSecond: toSecond)

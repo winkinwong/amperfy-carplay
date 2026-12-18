@@ -75,6 +75,16 @@ public class NowPlayingInfoCenterHandler {
     let albumTitle = playable.asSong?.album?.name ?? ""
     let nowPlaying = displayNowPlayingInfo(for: playable)
 
+    // CarPlay's Now Playing screen takes these three lines from the Now Playing info.
+    // Like the official music apps do, the current lyric line becomes the big title
+    // and the song title / artist move down into the two smaller lines.
+    let lyricLine = musicPlayer.nowPlayingLyricLine?
+      .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+    let hasLyricLine = !lyricLine.isEmpty
+    let displayTitle = hasLyricLine ? lyricLine : nowPlaying.title
+    let displayArtist = hasLyricLine ? nowPlaying.title : nowPlaying.artist
+    let displayAlbumTitle = hasLyricLine ? nowPlaying.artist : albumTitle
+
     var artworkImage = UIImage()
     if let accountInfo = playable.account?.info {
       artworkImage = LibraryEntityImage.getImageToDisplayImmediately(
@@ -95,9 +105,9 @@ public class NowPlayingInfoCenterHandler {
       MPNowPlayingInfoPropertyServiceIdentifier: AmperKit.name,
 
       MPMediaItemPropertyIsCloudItem: !playable.isCached,
-      MPMediaItemPropertyTitle: nowPlaying.title,
-      MPMediaItemPropertyAlbumTitle: albumTitle,
-      MPMediaItemPropertyArtist: nowPlaying.artist,
+      MPMediaItemPropertyTitle: displayTitle,
+      MPMediaItemPropertyAlbumTitle: displayAlbumTitle,
+      MPMediaItemPropertyArtist: displayArtist,
 
       MPMediaItemPropertyPlaybackDuration: backendAudioPlayer.duration,
       MPNowPlayingInfoPropertyElapsedPlaybackTime: backendAudioPlayer.elapsedTime,

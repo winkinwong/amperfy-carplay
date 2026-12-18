@@ -72,18 +72,22 @@ extension CarPlaySceneDelegate {
 
     var items = [CPListItem]()
     for (offset, line) in window.lines.enumerated() {
-      let isCurrentLine = (offset == window.currentOffset)
       // empty lines (instrumental breaks) would look like a loading failure
-      let text = line.value.isEmpty ? "♪" : line.value
+      if line.value.isEmpty { continue }
+      let isCurrentLine = (offset == window.currentOffset)
       let item = CPListItem(
-        text: text,
+        text: line.value,
         detailText: nil,
         image: nil,
-        accessoryImage: isCurrentLine
-          ? UIImage.play.carPlayImage(carTraitCollection: traits)
-          : nil,
+        accessoryImage: nil,
         accessoryType: .none
       )
+      // the system's own "now playing" indicator looks much closer to a real player
+      // than a custom image or a highlighted row
+      if isCurrentLine {
+        item.isPlaying = true
+        item.playingIndicatorLocation = .trailing
+      }
 
       // tapping a synced line jumps to its time, like in the phone's lyrics view
       if lyricsProvider.isSeekable, line.start != nil {
@@ -136,14 +140,31 @@ extension CarPlaySceneDelegate {
         )
       )
       self.updateLyricsSections(force: true)
+      self.updateNowPlayingLyricLine()
     }
   }
 
   /// Called from `didLyricsTimeChange` (10 Hz). Only rebuilds the template when the
   /// highlighted line actually changed.
   func handleLyricsTimeChange(time: CMTime) {
-    guard lyricsTemplate != nil else { return }
     guard lyricsProvider.updateCurrentLine(time: time) else { return }
+    updateNowPlayingLyricLine()
     updateLyricsSections()
+  }
+
+  /// The lyric line matching the current playback time, or nil.
+  var currentLyricLineText: String? {
+    guard let lyrics = lyricsProvider.lyrics, lyrics.synced,
+          let index = lyricsProvider.currentLineIndex,
+          lyrics.line.indices.contains(index)
+    else { return nil }
+    let text = lyrics.line[index].value.trimmingCharacters(in: .whitespacesAndNewlines)
+    return text.isEmpty ? nil : text
+  }
+
+  /// Mirrors the current lyric line into the system Now Playing metadata so CarPlay's
+  /// Now Playing screen shows it as its title line, the way the official music apps do.
+  func updateNowPlayingLyricLine() {
+    appDelegate.player.setNowPlayingLyricLine(currentLyricLineText)
   }
 }

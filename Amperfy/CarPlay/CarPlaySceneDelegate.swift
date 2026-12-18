@@ -81,31 +81,6 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
       os_log("CarPlay: didConnect", log: self.log, type: .info)
       CarPlayDiag.log("didConnect: entered")
 
-      // Diagnostic: show a trivial list first. If this renders on the car display the
-      // scene and the interface controller are fine and the problem is in the tab bar
-      // template that replaces it; if nothing renders, the scene itself is not visible.
-      if CarPlayDiag.showsProbeTemplate {
-        let probe = CPListTemplate(
-          title: "Probe",
-          sections: [CPListSection(items: [
-            CPListItem(text: "Probe A", detailText: "if this is visible, templates render"),
-            CPListItem(text: "Probe B", detailText: nil),
-          ])]
-        )
-        interfaceController.setRootTemplate(probe, animated: false) { success, error in
-          CarPlayDiag
-            .log(
-              "probe: completion success=\(success) error=\(error?.localizedDescription ?? "-") templates=\(interfaceController.templates.count)"
-            )
-        }
-        CarPlayDiag.log("probe: setRootTemplate called")
-        // keep the probe on screen long enough to be seen
-        try? await Task.sleep(nanoseconds: 5_000_000_000)
-        CarPlayDiag
-          .log(
-            "probe: after 5s templates=\(interfaceController.templates.count) rootIsProbe=\(interfaceController.rootTemplate is CPListTemplate) sceneState=\(templateApplicationScene.activationState.rawValue)"
-          )
-      }
       appDelegate.notificationHandler.register(
         self,
         selector: #selector(refreshSort),
@@ -202,6 +177,11 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
           }
         }
 
+      if appDelegate.player.currentlyPlaying != nil {
+        // a song may already be playing when CarPlay connects: no didStartPlaying will
+        // fire for it, but its lyrics are needed for the Now Playing title line
+        refreshLyricsForCurrentSong()
+      }
       if appDelegate.player.currentlyPlaying != nil, appDelegate.player.isPlaying {
         updatePlayerQueueSection()
         displayNowPlaying(immediately: true) {}
@@ -244,6 +224,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
       // drop the lyrics state: the next connection starts fresh
       lyricsProvider.reset()
       lyricsTemplate = nil
+      appDelegate.player.setNowPlayingLyricLine(nil)
 
       resetFetchController()
     }
@@ -1412,16 +1393,10 @@ extension CarPlaySceneDelegate: CPInterfaceControllerDelegate {
 
 /// Appends a line to a file that can be read over SSH.
 ///
-/// CarPlay shows a blank screen on this device and neither a crash report nor
-/// `launchd.log` carries anything from the app, because `os_log` output is not readable
-/// here. The lifecycle is therefore recorded to a file so the point where it stops can
-/// be identified.
+/// Handy when investigating CarPlay problems, because `os_log` output cannot be read
+/// from the device shell without a `log` binary.
 enum CarPlayDiag {
   private static let path = "/var/mobile/Library/Logs/amperfy-carplay.log"
-
-  /// Shows a plain list before the tab bar template, to tell a missing scene apart from
-  /// a tab bar template that fails to render.
-  static let showsProbeTemplate = true
 
   static func log(_ message: String) {
     let line = "\(Date()) \(message)\n"

@@ -22,6 +22,27 @@
 import Foundation
 import MediaPlayer
 
+// MARK: - RemoteCommandDiag
+
+/// Appends remote-command activity to a file that can be read over SSH.
+/// Handy to tell "CarPlay never forwarded the seek" apart from "the seek failed".
+enum RemoteCommandDiag {
+  private static let path = "/var/mobile/Library/Logs/amperfy-carplay.log"
+
+  static func log(_ message: String) {
+    let line = "\(Date()) remote: \(message)\n"
+    guard let data = line.data(using: .utf8) else { return }
+    let url = URL(fileURLWithPath: path)
+    if let handle = try? FileHandle(forWritingTo: url) {
+      handle.seekToEndOfFile()
+      handle.write(data)
+      try? handle.close()
+    } else {
+      try? data.write(to: url)
+    }
+  }
+}
+
 // MARK: - RemoteCommandCenterHandler
 
 @MainActor
@@ -139,6 +160,7 @@ public class RemoteCommandCenterHandler {
     remoteCommandCenter.changePlaybackPositionCommand.addTarget(handler: { event in
       guard let command = event as? MPChangePlaybackPositionCommandEvent
       else { return .noSuchContent }
+      RemoteCommandDiag.log("changePlaybackPosition position=\(command.positionTime)")
       let cmTime = CMTime(
         seconds: command.positionTime,
         preferredTimescale: CMTimeScale(NSEC_PER_SEC)
