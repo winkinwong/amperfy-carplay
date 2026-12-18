@@ -21,6 +21,7 @@
 
 import AmperfyKit
 import BackgroundTasks
+import CarPlay
 import Intents
 import MediaPlayer
 import Network
@@ -484,6 +485,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         name: "CarPlay Configuration",
         sessionRole: .carTemplateApplication
       )
+      config.sceneClass = CPTemplateApplicationScene.self
       config.delegateClass = CarPlaySceneDelegate.self
       return config
     }
