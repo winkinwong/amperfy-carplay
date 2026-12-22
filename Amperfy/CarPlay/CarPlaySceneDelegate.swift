@@ -224,7 +224,7 @@ class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegate {
       // drop the lyrics state: the next connection starts fresh
       lyricsProvider.reset()
       lyricsTemplate = nil
-      appDelegate.player.setNowPlayingLyricLine(nil)
+      appDelegate.player.setNowPlayingLyricLines(nil, nil)
 
       resetFetchController()
     }

@@ -162,9 +162,24 @@ extension CarPlaySceneDelegate {
     return text.isEmpty ? nil : text
   }
 
-  /// Mirrors the current lyric line into the system Now Playing metadata so CarPlay's
-  /// Now Playing screen shows it as its title line, the way the official music apps do.
+  /// The next non-empty lyric line after the current one, or nil.
+  var nextLyricLineText: String? {
+    guard let lyrics = lyricsProvider.lyrics, lyrics.synced,
+          let index = lyricsProvider.currentLineIndex
+    else { return nil }
+    var i = index + 1
+    while i < lyrics.line.count {
+      let text = lyrics.line[i].value.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !text.isEmpty { return text }
+      i += 1
+    }
+    return nil
+  }
+
+  /// Mirrors the current + next lyric lines into the system Now Playing metadata so
+  /// CarPlay's Now Playing screen (and the dashboard widget's two text lines) show them,
+  /// the way the official music apps do.
   func updateNowPlayingLyricLine() {
-    appDelegate.player.setNowPlayingLyricLine(currentLyricLineText)
+    appDelegate.player.setNowPlayingLyricLines(currentLyricLineText, nextLyricLineText)
   }
 }

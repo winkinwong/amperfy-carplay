@@ -21,6 +21,7 @@
 
 import Foundation
 import MediaPlayer
+import UIKit
 
 // MARK: - NowPlayingInfoCenterHandler
 
@@ -76,14 +77,19 @@ public class NowPlayingInfoCenterHandler {
     let nowPlaying = displayNowPlayingInfo(for: playable)
 
     // CarPlay's Now Playing screen takes these three lines from the Now Playing info.
-    // Like the official music apps do, the current lyric line becomes the big title
-    // and the song title / artist move down into the two smaller lines.
+    // The two top lines are used for the lyrics (current line + next line) so the
+    // CarPlay dashboard widget shows two lines of lyrics; the album/artist line
+    // therefore carries "song title — artist".
     let lyricLine = musicPlayer.nowPlayingLyricLine?
       .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let hasLyricLine = !lyricLine.isEmpty
+    let nextLyricLine = musicPlayer.nowPlayingLyricNextLine?
+      .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     let displayTitle = hasLyricLine ? lyricLine : nowPlaying.title
-    let displayArtist = hasLyricLine ? nowPlaying.title : nowPlaying.artist
-    let displayAlbumTitle = hasLyricLine ? nowPlaying.artist : albumTitle
+    let displayArtist = hasLyricLine ? nextLyricLine : nowPlaying.artist
+    let displayAlbumTitle = hasLyricLine
+      ? [nowPlaying.title, nowPlaying.artist].filter { !$0.isEmpty }.joined(separator: " — ")
+      : albumTitle
 
     var artworkImage = UIImage()
     if let accountInfo = playable.account?.info {

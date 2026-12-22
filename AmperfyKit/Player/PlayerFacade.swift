@@ -238,8 +238,9 @@ public protocol PlayerFacade {
   func skipForward(interval: Double)
   func skipBackward(interval: Double)
   func seek(toSecond: Double)
-  /// Mirrors a lyric line into the system Now Playing metadata (nil = song info).
-  func setNowPlayingLyricLine(_ line: String?)
+  /// Mirrors the current and next lyric lines into the system Now Playing metadata
+  /// (both nil = fall back to the normal song info).
+  func setNowPlayingLyricLines(_ current: String?, _ next: String?)
 
   var audioAnalyzer: AudioAnalyzer { get }
 
@@ -553,9 +554,12 @@ class PlayerFacadeImpl: PlayerFacade {
     }
   }
 
-  func setNowPlayingLyricLine(_ line: String?) {
-    guard musicPlayer.nowPlayingLyricLine != line else { return }
-    musicPlayer.nowPlayingLyricLine = line
+  func setNowPlayingLyricLines(_ current: String?, _ next: String?) {
+    guard musicPlayer.nowPlayingLyricLine != current
+      || musicPlayer.nowPlayingLyricNextLine != next
+    else { return }
+    musicPlayer.nowPlayingLyricLine = current
+    musicPlayer.nowPlayingLyricNextLine = next
     musicPlayer.notifyNowPlayingInfoChanged()
   }
 

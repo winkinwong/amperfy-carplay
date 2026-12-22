@@ -223,7 +223,7 @@ extension CarPlaySceneDelegate: MusicPlayable {
     updatePlayerQueueSection()
     // the song changed: drop the old lyrics and load the new ones
     lyricsProvider.reset()
-    appDelegate.player.setNowPlayingLyricLine(nil)
+    appDelegate.player.setNowPlayingLyricLines(nil, nil)
     refreshLyricsForCurrentSong()
   }
 

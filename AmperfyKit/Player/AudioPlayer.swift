@@ -72,6 +72,9 @@ public class AudioPlayer: NSObject, BackendAudioPlayerNotifiable {
   /// Current lyric line of the playing song, mirrored into the system Now Playing
   /// metadata so CarPlay's Now Playing screen shows it as its title line.
   public var nowPlayingLyricLine: String?
+  /// The lyric line following `nowPlayingLyricLine`; used as the second text line so
+  /// the CarPlay dashboard widget shows two lines of lyrics.
+  public var nowPlayingLyricNextLine: String?
 
   init(
     coreData: PlayerStatusPersistent,
