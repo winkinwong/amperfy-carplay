@@ -155,3 +155,96 @@ final class CarPlayLyricsProvider {
     return lyrics.synced
   }
 }
+
+// MARK: - NowPlayingLyricsTracker
+
+/// Keeps the system Now Playing metadata in sync with the lyrics of the playing song
+/// even when CarPlay is not connected (e.g. plain Bluetooth).
+///
+/// A car connected over Bluetooth reads the same Now Playing metadata (AVRCP /
+/// MediaRemote), so the same two-line trick as for CarPlay works there: the title
+/// line is the current lyric line, the artist line is the next lyric line.
+@MainActor
+final class NowPlayingLyricsTracker: MusicPlayable {
+  static let shared = NowPlayingLyricsTracker()
+
+  private let provider = CarPlayLyricsProvider()
+  private var isStarted = false
+
+  private var appDelegate: AppDelegate { (UIApplication.shared.delegate as! AppDelegate) }
+
+  func start() {
+    guard !isStarted else { return }
+    isStarted = true
+    appDelegate.player.addNotifier(notifier: self)
+    if appDelegate.player.currentlyPlaying != nil {
+      loadLyricsForCurrentSong()
+    }
+  }
+
+  /// The lyric line matching the current playback time, or nil.
+  private var currentLyricLineText: String? {
+    guard let lyrics = provider.lyrics, lyrics.synced,
+          let index = provider.currentLineIndex,
+          lyrics.line.indices.contains(index)
+    else { return nil }
+    let text = lyrics.line[index].value.trimmingCharacters(in: .whitespacesAndNewlines)
+    return text.isEmpty ? nil : text
+  }
+
+  /// The next non-empty lyric line after the current one, or nil.
+  private var nextLyricLineText: String? {
+    guard let lyrics = provider.lyrics, lyrics.synced,
+          let index = provider.currentLineIndex
+    else { return nil }
+    var i = index + 1
+    while i < lyrics.line.count {
+      let text = lyrics.line[i].value.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !text.isEmpty { return text }
+      i += 1
+    }
+    return nil
+  }
+
+  private func updateNowPlayingLyricLines() {
+    appDelegate.player.setNowPlayingLyricLines(currentLyricLineText, nextLyricLineText)
+  }
+
+  private func loadLyricsForCurrentSong() {
+    provider.loadLyrics(for: appDelegate.player.currentlyPlaying) { [weak self] in
+      guard let self else { return }
+      self.provider.updateCurrentLine(
+        time: CMTime(seconds: self.appDelegate.player.elapsedTime, preferredTimescale: 1_000)
+      )
+      self.updateNowPlayingLyricLines()
+    }
+  }
+
+  // MARK: MusicPlayable
+
+  func didStartPlaying() {
+    provider.reset()
+    appDelegate.player.setNowPlayingLyricLines(nil, nil)
+    loadLyricsForCurrentSong()
+  }
+
+  func didLyricsTimeChange(time: CMTime) {
+    if provider.updateCurrentLine(time: time) {
+      updateNowPlayingLyricLines()
+    }
+  }
+
+  func didStopPlaying() {
+    provider.reset()
+    appDelegate.player.setNowPlayingLyricLines(nil, nil)
+  }
+
+  func didStartPlayingFromBeginning() {}
+  func didPause() {}
+  func didElapsedTimeChange() {}
+  func didPlaylistChange() {}
+  func didArtworkChange() {}
+  func didShuffleChange() {}
+  func didRepeatChange() {}
+  func didPlaybackRateChange() {}
+}

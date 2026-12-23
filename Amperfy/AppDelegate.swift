@@ -315,6 +315,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
       isAlreadyRegisteredToPlayer = true
       player.addNotifier(notifier: self)
     }
+    NowPlayingLyricsTracker.shared.start()
   }
 
   func startManagerForNormalOperation() {
@@ -326,6 +327,7 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
     }
     isAlreadyRegisteredToPlayer = true
     player.addNotifier(notifier: self)
+    NowPlayingLyricsTracker.shared.start()
   }
 
   func setAppTheme(color: UIColor) {
